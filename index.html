@@ -1103,7 +1103,7 @@
         }
 
         async function searchTCGCSVSealedProducts(query) {
-            const q = query.trim().toLowerCase();
+            const q = query.trim().toLowerCase().replace(/\betb\b/g, 'elite trainer box');
             if (!q) return [];
             const groups = await getTCGCSVGroups();
 
@@ -1128,19 +1128,23 @@
                 candidateGroups = candidateGroups.slice(0, 5);
             }
 
-            const matchedSealed = [];
-            for (const grp of candidateGroups) {
+            const groupResults = await Promise.all(candidateGroups.map(async grp => {
                 try {
                     const [prodRes, priceRes] = await Promise.all([
                         fetch(`${TCGCSV_BASE}/${grp.groupId}/products`),
-                        fetch(`${TCGCSV_BASE}/${grp.groupId}/prices`)
+                        fetch(`${TCGCSV_BASE}/${grp.groupId}/prices`).catch(error => {
+                            console.warn('Price fetch skipped:', grp.groupId, error);
+                            return null;
+                        })
                     ]);
-                    if (!prodRes.ok) continue;
+                    if (!prodRes.ok) {
+                        throw new Error(`TCGCSV products HTTP ${prodRes.status} for group ${grp.groupId}`);
+                    }
                     const prodJson = await prodRes.json();
                     const products = Array.isArray(prodJson.results) ? prodJson.results : [];
 
                     let priceMap = new Map();
-                    if (priceRes.ok) {
+                    if (priceRes?.ok) {
                         const priceJson = await priceRes.json();
                         const prices = Array.isArray(priceJson.results) ? priceJson.results : [];
                         prices.forEach(p => {
@@ -1149,6 +1153,8 @@
                                 priceMap.set(p.productId, Number(val.toFixed(2)));
                             }
                         });
+                    } else if (priceRes) {
+                        console.warn(`Price fetch skipped: TCGCSV prices HTTP ${priceRes.status} for group ${grp.groupId}`);
                     }
 
                     // Sealed products in TCGplayer have empty extendedData Number/Rarity or sealed keywords
@@ -1165,8 +1171,9 @@
                         return queryWords.every(w => combinedText.includes(w));
                     });
 
-                    for (const sp of sealedInGroup) {
-                        matchedSealed.push({
+                    return {
+                        error: null,
+                        products: sealedInGroup.map(sp => ({
                             id: `sealed-${sp.productId}`,
                             itemType: 'sealed',
                             tcgcsvGroupId: grp.groupId,
@@ -1177,14 +1184,20 @@
                             rarity: 'Sealed Product',
                             image: sp.imageUrl || `https://tcgplayer-cdn.tcgplayer.com/product/${sp.productId}_in_400x400.jpg`,
                             unitPrice: priceMap.get(sp.productId) || 0
-                        });
-                    }
+                        }))
+                    };
                 } catch (e) {
                     console.warn('Group fetch skipped:', grp.groupId, e);
+                    return { error: e, products: [] };
                 }
-                if (matchedSealed.length >= 20) break;
+            }));
+
+            const failedGroups = groupResults.filter(result => result.error);
+            if (candidateGroups.length > 0 && failedGroups.length === candidateGroups.length) {
+                throw new Error(`Unable to load sealed products from TCGCSV: ${failedGroups[0].error.message}`);
             }
 
+            const matchedSealed = groupResults.flatMap(result => result.products);
             return matchedSealed.slice(0, 20);
         }
 
