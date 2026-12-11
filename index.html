@@ -1,0 +1,2634 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PokéVault — iOS PWA & Pokémon Card + Sealed Portfolio Tracker</title>
+
+    <!-- iOS & Mobile Progressive Web App (PWA) Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="PokéVault">
+    <meta name="theme-color" content="#0b0f19">
+    <link id="apple-touch-icon-link" rel="apple-touch-icon" href="">
+    <link id="pwa-manifest-link" rel="manifest" href="">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Tesseract.js v5 for Local Client-Side Card OCR -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <!-- Chart.js for Interactive Portfolio Value History -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        vault: {
+                            950: '#0b0f19',
+                            900: '#111827',
+                            800: '#1e293b',
+                            700: '#334155',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b0f19;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Holographic Foil Shimmer Effect */
+        .holo-card {
+            position: relative;
+            overflow: hidden;
+        }
+        .holo-card::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(
+                115deg,
+                transparent 20%,
+                rgba(255, 255, 255, 0.08) 36%,
+                rgba(56, 189, 248, 0.22) 44%,
+                rgba(232, 121, 249, 0.22) 52%,
+                rgba(250, 204, 21, 0.18) 60%,
+                transparent 75%
+            );
+            background-size: 200% 200%;
+            opacity: 0;
+            transition: opacity 0.35s ease, background-position 0.6s ease;
+            pointer-events: none;
+            mix-blend-mode: screen;
+        }
+        .holo-card:hover::after {
+            opacity: 1;
+            background-position: 100% 100%;
+        }
+
+        /* Subtle Card Lift */
+        .binder-card {
+            transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+        }
+        .binder-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(59, 130, 246, 0.15);
+        }
+
+        /* Toast Animation */
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .toast-enter {
+            animation: slideInRight 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* iOS Safe Area Insets */
+        body {
+            padding-top: env(safe-area-inset-top, 0px);
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+        header {
+            top: env(safe-area-inset-top, 0px);
+        }
+
+        /* Hide scrollbar on mobile horizontal chip bar */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Scanner Viewfinder Pulse */
+        @keyframes scanPulse {
+            0%, 100% { border-color: rgba(56, 189, 248, 0.85); box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.35); }
+            50% { border-color: rgba(16, 185, 129, 0.95); box-shadow: 0 0 24px 4px rgba(16, 185, 129, 0.3); }
+        }
+        .scanner-reticle {
+            animation: scanPulse 2.4s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-vault-950 text-slate-100 font-sans antialiased min-h-screen selection:bg-sky-500 selection:text-white">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Custom Confirmation Modal -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-vault-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div class="flex items-center gap-3 mb-3">
+                <div class="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-triangle-exclamation text-lg"></i>
+                </div>
+                <h3 id="confirm-title" class="text-lg font-bold text-white">Confirm Action</h3>
+            </div>
+            <p id="confirm-message" class="text-slate-300 text-sm leading-relaxed mb-6">Are you sure you want to proceed?</p>
+            <div class="flex justify-end gap-3">
+                <button id="confirm-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-medium transition">Cancel</button>
+                <button id="confirm-ok-btn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition shadow-lg shadow-rose-600/20">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Portfolio Manager Modal -->
+    <div id="portfolio-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-vault-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl max-h-[88vh] flex flex-col">
+            <div class="flex items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-800">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                        <i class="fa-solid fa-folder-tree text-lg"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-bold text-white">Manage Portfolios</h3>
+                        <p class="text-xs text-slate-400">Create separate binders for trades, slabs, sealed boxes, or sets</p>
+                    </div>
+                </div>
+                <button id="close-portfolio-modal-btn" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Create New Portfolio Form -->
+            <form id="create-portfolio-form" class="flex gap-2 mb-5">
+                <input type="text" id="new-portfolio-name" maxlength="32" placeholder="e.g., Sealed Investment, Graded Slabs..." class="flex-1 bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none">
+                <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition flex items-center gap-1.5 shrink-0 shadow-lg shadow-indigo-600/20">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>Create</span>
+                </button>
+            </form>
+
+            <!-- Portfolio List -->
+            <div id="portfolio-list-container" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Local OCR & Live Camera Card Scanner Modal -->
+    <div id="scan-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-md p-4">
+        <div class="bg-vault-900 border border-slate-700 rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                        <i class="fa-solid fa-camera text-lg"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base sm:text-lg font-bold text-white">Local Card Scanner (On-Device OCR)</h3>
+                        <p class="text-xs text-slate-400">Snap a single card, stream live, or pick from photos</p>
+                    </div>
+                </div>
+                <button id="close-scan-modal-btn" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Hidden file inputs: Direct Camera Snap vs Photo Library -->
+            <input type="file" id="scan-camera-capture-input" accept="image/*" capture="environment" class="hidden">
+            <input type="file" id="scan-file-input" accept="image/*" class="hidden">
+
+            <!-- 3 Scanner Mode Buttons -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-4">
+                <button id="snap-camera-btn" type="button" class="py-3 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 shadow-lg shadow-sky-500/20 transition">
+                    <i class="fa-solid fa-camera"></i>
+                    <span>Snap Card (Camera)</span>
+                </button>
+                <button id="start-camera-btn" type="button" class="py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-video text-emerald-400"></i>
+                    <span>Live Viewfinder</span>
+                </button>
+                <button id="upload-scan-btn" type="button" class="py-3 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-images text-amber-400"></i>
+                    <span>Photo Library</span>
+                </button>
+            </div>
+
+            <!-- Live Camera Viewfinder -->
+            <div id="camera-viewfinder-wrap" class="hidden relative rounded-2xl overflow-hidden bg-black border border-slate-700 mb-4 aspect-[3/4] max-h-80 mx-auto">
+                <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                <!-- Card Framing Overlay -->
+                <div class="absolute inset-0 pointer-events-none flex items-center justify-center p-6">
+                    <div class="scanner-reticle w-48 h-64 sm:w-52 sm:h-72 border-2 border-dashed border-sky-400 rounded-2xl relative flex flex-col justify-between p-2.5">
+                        <span id="autoscan-badge" class="self-start text-[10px] font-mono uppercase tracking-wider bg-black/70 text-sky-300 px-2 py-0.5 rounded">Align Card Inside Frame</span>
+                        <span class="self-end text-[10px] font-mono bg-black/70 text-slate-300 px-2 py-0.5 rounded">Title + #/Set</span>
+                    </div>
+                </div>
+                <!-- Camera Controls Overlay -->
+                <div class="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2 bg-slate-950/85 backdrop-blur-md border border-slate-800 rounded-xl px-3 py-2">
+                    <label class="flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none">
+                        <input type="checkbox" id="autoscan-toggle" class="w-4 h-4 rounded accent-emerald-500">
+                        <span>Auto-Scan (2.5s)</span>
+                    </label>
+                    <button id="capture-frame-btn" type="button" class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-500/25 transition">
+                        <i class="fa-solid fa-bullseye"></i>
+                        <span>Capture Now</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Captured Snapshot Preview + Auto-Add Option -->
+            <div id="scan-preview-wrap" class="hidden mb-4">
+                <div class="flex items-center gap-3 bg-slate-950/90 border border-slate-800 rounded-xl p-3">
+                    <img id="scan-snapshot-img" src="" alt="Scanned card preview" class="w-16 h-22 object-cover rounded-lg border border-slate-700 shrink-0">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <span id="scan-status-label" class="text-xs font-semibold text-sky-400 flex items-center gap-1.5">
+                                <i class="fa-solid fa-spinner fa-spin"></i> Reading card text locally...
+                            </span>
+                            <label class="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+                                <input type="checkbox" id="autoadd-top-match" class="w-3.5 h-3.5 rounded accent-sky-500">
+                                <span>Auto-Add Top Match</span>
+                            </label>
+                        </div>
+                        <p id="scan-ocr-raw" class="text-[11px] font-mono text-slate-400 truncate">Initializing local Tesseract OCR engine...</p>
+                        <div class="mt-2 flex items-center gap-2">
+                            <input type="text" id="scan-query-override" placeholder="Detected card query..." class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-sky-500">
+                            <button id="retry-scan-query-btn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition">Search</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scanner Fallback / Info Banner -->
+            <div id="camera-error-banner" class="hidden mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-200 flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-info text-amber-400 mt-0.5"></i>
+                <div id="camera-error-text">Live stream blocked in this browser frame. Tap <strong>Snap Card (Camera)</strong> above to use your native iPhone/iPad Camera app directly!</div>
+            </div>
+
+            <!-- Matched TCGdex Cards From Scan -->
+            <div id="scan-matches-section" class="hidden">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Matched Cards (Tap to Add)</span>
+                    <span id="scan-matches-count" class="text-xs font-mono text-sky-400"></span>
+                </div>
+                <div id="scan-matches-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto pr-1">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+
+            <canvas id="scan-hidden-canvas" class="hidden"></canvas>
+        </div>
+    </div>
+
+    <!-- iOS Add-to-Home-Screen Helper Banner -->
+    <div id="ios-install-banner" class="hidden bg-gradient-to-r from-sky-950 via-indigo-950 to-slate-900 border-b border-sky-500/30 px-4 py-2.5 text-xs text-slate-200">
+        <div class="max-w-7xl mx-auto flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-mobile-screen-button"></i>
+                </span>
+                <span>
+                    <strong class="text-white">Install PokéVault on iOS:</strong> Tap Safari's <strong class="text-sky-300">Share</strong> icon <i class="fa-solid fa-arrow-up-from-bracket text-sky-400 mx-0.5"></i> then <strong class="text-sky-300">Add to Home Screen</strong> for full-screen app mode.
+                </span>
+            </div>
+            <button id="dismiss-ios-banner" class="text-slate-400 hover:text-white px-2 py-1 rounded-lg hover:bg-white/10 transition shrink-0" aria-label="Dismiss install hint">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Read-Only Shared Portfolio Showcase Banner -->
+    <div id="shared-view-banner" class="hidden bg-gradient-to-r from-emerald-950 via-teal-950 to-slate-900 border-b border-emerald-500/40 px-4 py-2.5 text-xs text-emerald-100">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold text-[11px]">
+                    <i class="fa-solid fa-eye mr-1"></i> Shared Portfolio Showcase
+                </span>
+                <span>Viewing <strong id="shared-portfolio-title" class="text-white">Shared Vault</strong> in read-only mode.</span>
+            </div>
+            <button id="exit-shared-view-btn" class="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition shadow">
+                Back to My Vault
+            </button>
+        </div>
+    </div>
+
+    <!-- Top Navigation & Portfolio Summary Header -->
+    <header class="sticky top-0 z-30 bg-vault-950/85 backdrop-blur-xl border-b border-slate-800/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+                
+                <!-- Brand & Active Portfolio Switcher -->
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="relative w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-500 via-red-600 to-amber-500 p-0.5 shadow-lg shadow-rose-500/20 shrink-0">
+                            <div class="w-full h-full bg-vault-950 rounded-[14px] flex items-center justify-center relative overflow-hidden">
+                                <div class="w-4 h-4 rounded-full border-2 border-white flex items-center justify-center">
+                                    <div class="w-1.5 h-1.5 rounded-full bg-sky-400"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white">Poké<span class="text-sky-400">Vault</span></h1>
+                                <span class="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20 hidden sm:inline-block">TCGdex + TCGplayer</span>
+                            </div>
+                            <!-- Portfolio Selector Pill -->
+                            <div id="portfolio-switcher-bar" class="flex items-center gap-1.5 mt-0.5">
+                                <select id="portfolio-select" aria-label="Active Portfolio" class="bg-slate-900 border border-slate-700/80 hover:border-sky-500/50 rounded-lg px-2 py-0.5 text-xs font-semibold text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer max-w-[175px] truncate">
+                                    <option value="default">Main Vault</option>
+                                </select>
+                                <button id="open-portfolio-modal-btn" title="Create or Manage Portfolios" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] font-medium transition flex items-center gap-1">
+                                    <i class="fa-solid fa-folder-plus text-indigo-400"></i>
+                                    <span class="hidden sm:inline">Portfolios</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Mobile Quick Scan + Share Buttons -->
+                    <div class="flex items-center gap-1.5 sm:hidden">
+                        <button id="mobile-share-btn" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition" title="Share Portfolio Link">
+                            <i class="fa-solid fa-share-nodes text-emerald-400"></i>
+                        </button>
+                        <button id="mobile-scan-btn" class="px-3 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-sky-500/25 active:scale-95 transition">
+                            <i class="fa-solid fa-camera"></i>
+                            <span>Scan</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Portfolio KPI Metrics & Actions -->
+                <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                    <!-- Total Portfolio Value Pill -->
+                    <div class="flex items-center gap-2.5 bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2">
+                        <div class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                            <i class="fa-solid fa-sack-dollar text-sm"></i>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Portfolio Value</p>
+                            <p id="total-value-display" class="text-sm sm:text-base font-mono font-bold text-emerald-400">$0.00</p>
+                        </div>
+                    </div>
+
+                    <!-- Total Items Pill -->
+                    <div class="flex items-center gap-2.5 bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2">
+                        <div class="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-400 flex items-center justify-center">
+                            <i class="fa-solid fa-layer-group text-sm"></i>
+                        </div>
+                        <div>
+                            <p class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Items</p>
+                            <p id="total-cards-display" class="text-sm sm:text-base font-mono font-bold text-white">0 <span class="text-[11px] font-sans font-normal text-slate-400">(0 unique)</span></p>
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="flex items-center gap-1.5 ml-auto lg:ml-0">
+                        <button id="open-scan-btn" class="hidden sm:flex px-3.5 py-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white text-xs font-bold items-center gap-1.5 transition shadow-lg shadow-sky-500/20" title="Scan Card via Camera or Photo">
+                            <i class="fa-solid fa-camera"></i>
+                            <span>Scan Card</span>
+                        </button>
+                        <button id="share-portfolio-btn" class="hidden sm:flex px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold items-center gap-1.5 transition" title="Copy Read-Only Showcase Link">
+                            <i class="fa-solid fa-share-nodes"></i>
+                            <span>Share Link</span>
+                        </button>
+                        <button id="refresh-prices-btn" class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-semibold flex items-center gap-1.5 transition" title="Sync live market prices for all items">
+                            <i id="refresh-icon" class="fa-solid fa-arrows-rotate"></i>
+                            <span class="hidden sm:inline">Refresh Prices</span>
+                        </button>
+                        <button id="export-csv-btn" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium flex items-center gap-1.5 transition" title="Export binder to CSV">
+                            <i class="fa-solid fa-file-export"></i>
+                            <span class="hidden md:inline">CSV</span>
+                        </button>
+                        <button id="reset-demo-btn" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-rose-950/60 text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 text-xs font-medium flex items-center gap-1.5 transition" title="Reset active portfolio">
+                            <i class="fa-solid fa-rotate-left"></i>
+                            <span class="hidden md:inline">Reset</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Interactive Portfolio Value History Chart Section -->
+        <section class="bg-vault-900/80 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Portfolio Performance</span>
+                        <span id="chart-portfolio-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">Main Vault</span>
+                    </div>
+                    <div class="flex items-baseline gap-3 mt-1">
+                        <span id="chart-current-value" class="text-2xl sm:text-3xl font-mono font-extrabold text-white">$0.00</span>
+                        <span id="chart-change-badge" class="text-xs font-mono font-semibold px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400">+$0.00 (0.00%)</span>
+                    </div>
+                </div>
+
+                <!-- Timeframe Selector Pills (1D, 1W, 1M, 3M, 6M) -->
+                <div class="inline-flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 self-start sm:self-auto" role="group" aria-label="Chart Timeframe">
+                    <button type="button" data-timeframe="1D" class="timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition text-slate-400 hover:text-white">1D</button>
+                    <button type="button" data-timeframe="1W" class="timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition text-slate-400 hover:text-white">1W</button>
+                    <button type="button" data-timeframe="1M" class="timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition bg-sky-500 text-slate-950 shadow">1M</button>
+                    <button type="button" data-timeframe="3M" class="timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition text-slate-400 hover:text-white">3M</button>
+                    <button type="button" data-timeframe="6M" class="timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition text-slate-400 hover:text-white">6M</button>
+                </div>
+            </div>
+
+            <!-- Responsive Chart Canvas -->
+            <div class="relative h-48 sm:h-56 w-full">
+                <canvas id="portfolio-chart"></canvas>
+            </div>
+        </section>
+
+        <!-- Database Search Section (Singles via TCGdex OR Sealed Products via TCGCSV) -->
+        <section id="search-catalog-section" class="bg-vault-900/70 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-xl">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-magnifying-glass text-sky-400"></i>
+                        <span id="search-section-title">Add Singles or Sealed Products to Portfolio</span>
+                    </h2>
+                    <p id="search-section-subtitle" class="text-xs sm:text-sm text-slate-400 mt-0.5">Search Pokémon singles via TCGdex or Booster Boxes, ETBs & Bundles via TCGplayer (TCGCSV).</p>
+                </div>
+
+                <!-- Singles vs Sealed Mode Switcher -->
+                <div class="flex items-center gap-2 self-start md:self-auto">
+                    <div class="inline-flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1">
+                        <button type="button" id="mode-singles-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-500 text-slate-950 shadow flex items-center gap-1.5">
+                            <i class="fa-solid fa-id-card"></i>
+                            <span>Singles</span>
+                        </button>
+                        <button type="button" id="mode-sealed-btn" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white flex items-center gap-1.5">
+                            <i class="fa-solid fa-box-open"></i>
+                            <span>Sealed (TCGplayer)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search Bar Form -->
+            <form id="tcgdex-search-form" class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                    <i class="fa-solid fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input
+                        type="text"
+                        id="tcgdex-search-input"
+                        placeholder="Search singles (e.g. Charizard, Umbreon, Pikachu)..."
+                        class="w-full bg-slate-950 border border-slate-700/90 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder-slate-500 transition outline-none"
+                        autocomplete="off"
+                    >
+                    <button type="button" id="clear-search-btn" class="hidden absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-sm">
+                        <i class="fa-solid fa-circle-xmark"></i>
+                    </button>
+                </div>
+                <button
+                    type="submit"
+                    id="tcgdex-search-btn"
+                    class="px-5 py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm transition shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2 shrink-0"
+                >
+                    <i class="fa-solid fa-bolt"></i>
+                    <span>Search</span>
+                </button>
+            </form>
+
+            <!-- Quick Search Suggestion Chips (Dynamic per Singles vs Sealed) -->
+            <div id="suggestion-chips-bar" class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3 pb-1">
+                <!-- Populated dynamically -->
+            </div>
+
+            <!-- Custom Sealed Product Quick-Add Bar (Shown in Sealed Mode) -->
+            <div id="custom-sealed-bar" class="hidden mt-3 pt-3 border-t border-slate-800/70">
+                <form id="custom-sealed-form" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <span class="text-xs font-semibold text-amber-300 flex items-center gap-1.5 shrink-0">
+                        <i class="fa-solid fa-plus-circle"></i> Quick Add Custom Sealed:
+                    </span>
+                    <input type="text" id="custom-sealed-name" placeholder="Product Name (e.g. Surging Sparks Booster Box)" required class="flex-1 bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none">
+                    <input type="text" id="custom-sealed-set" placeholder="Set (e.g. Surging Sparks)" class="sm:w-40 bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 outline-none">
+                    <input type="number" step="0.01" min="0" id="custom-sealed-price" placeholder="Price ($)" class="sm:w-28 bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-slate-500 outline-none">
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition shrink-0">
+                        + Add Sealed
+                    </button>
+                </form>
+            </div>
+
+            <!-- Search Results Drawer -->
+            <div id="tcgdex-results-wrapper" class="hidden mt-5 pt-5 border-t border-slate-800/80">
+                <div class="flex items-center justify-between mb-3.5">
+                    <div class="flex items-center gap-2">
+                        <span id="search-results-heading" class="text-xs font-semibold uppercase tracking-wider text-slate-400">Database Matches</span>
+                        <span id="tcgdex-results-count" class="text-xs font-mono px-2 py-0.5 rounded-full bg-slate-800 text-sky-400">0</span>
+                    </div>
+                    <button id="close-search-results-btn" class="text-xs text-slate-400 hover:text-white flex items-center gap-1 transition">
+                        <i class="fa-solid fa-xmark"></i> Close Results
+                    </button>
+                </div>
+
+                <!-- Loading Spinner -->
+                <div id="tcgdex-loading" class="hidden py-10 flex flex-col items-center justify-center text-slate-400 gap-3">
+                    <i class="fa-solid fa-circle-notch fa-spin text-2xl text-sky-400"></i>
+                    <p id="tcgdex-loading-text" class="text-sm">Querying live catalog...</p>
+                </div>
+
+                <!-- Results Grid -->
+                <div id="tcgdex-results-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+        </section>
+
+        <!-- My Collection Binder Section -->
+        <section class="space-y-4">
+            <!-- Binder Controls Toolbar -->
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-vault-900/60 border border-slate-800/90 rounded-2xl p-4">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-book-open text-amber-400"></i>
+                        <span id="binder-heading-title">Main Vault Binder</span>
+                    </h2>
+                    <!-- Filter Pills (All, Singles, Sealed, Holo/Foil) -->
+                    <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 ml-1">
+                        <button data-filter="all" class="filter-pill px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-white transition">All</button>
+                        <button data-filter="singles" class="filter-pill px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">Singles</button>
+                        <button data-filter="sealed" class="filter-pill px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">Sealed</button>
+                        <button data-filter="holo" class="filter-pill px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">Holo</button>
+                    </div>
+                </div>
+
+                <!-- Binder Search & Sort -->
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <div class="relative">
+                        <i class="fa-solid fa-filter absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
+                        <input
+                            type="text"
+                            id="binder-filter-input"
+                            placeholder="Filter active binder..."
+                            class="w-full sm:w-48 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition"
+                        >
+                    </div>
+                    <select id="binder-sort-select" class="bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-3 py-1.5 text-xs text-slate-200 outline-none cursor-pointer">
+                        <option value="recent">Sort: Recently Added</option>
+                        <option value="value-desc">Sort: Total Value (High → Low)</option>
+                        <option value="price-desc">Sort: Unit Price (High → Low)</option>
+                        <option value="qty-desc">Sort: Quantity (High → Low)</option>
+                        <option value="name-asc">Sort: Name (A → Z)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Empty State -->
+            <div id="empty-binder-state" class="hidden bg-vault-900/40 border border-dashed border-slate-800 rounded-3xl py-16 px-6 text-center">
+                <div class="w-16 h-16 rounded-2xl bg-slate-800/80 text-slate-400 flex items-center justify-center mx-auto mb-4 text-2xl">
+                    <i class="fa-solid fa-folder-open"></i>
+                </div>
+                <h3 class="text-lg font-bold text-white mb-1">No Items in This Portfolio</h3>
+                <p class="text-sm text-slate-400 max-w-md mx-auto">Search singles or sealed products above, or scan a card using your camera to add it to this binder.</p>
+            </div>
+
+            <!-- Binder Card Grid -->
+            <div id="inventory-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+                <!-- Populated dynamically -->
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 mt-8 border-t border-slate-800/60 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+        <p>Singles &amp; Cardmarket/TCGplayer data via <a href="https://tcgdex.dev" target="_blank" rel="noopener" class="text-sky-400 hover:underline">TCGdex API</a>. Sealed product catalog &amp; pricing via <a href="https://tcgcsv.com" target="_blank" rel="noopener" class="text-sky-400 hover:underline">TCGCSV (TCGplayer Mirror)</a>.</p>
+        <p class="font-mono">Offline-first localStorage • Multi-Portfolio PWA</p>
+    </footer>
+
+    <script>
+        // =========================================================================
+        // 1. CONSTANTS, SEED DATA & MULTI-PORTFOLIO STATE
+        // =========================================================================
+        const STORAGE_KEY_V2 = 'pokevault_state_v2';
+        const LEGACY_STORAGE_KEY_V1 = 'pokevault_collection_v1';
+        const TCGDEX_API_BASE = 'https://api.tcgdex.net/v2/en';
+        const TCGCSV_BASE = 'https://tcgcsv.com/tcgplayer/3';
+        const EUR_TO_USD_RATE = 1.09;
+
+        const CONDITION_MULTIPLIERS = {
+            'NM': 1.00,
+            'LP': 0.85,
+            'MP': 0.70,
+            'HP': 0.50,
+            'DMG': 0.30,
+            'Sealed': 1.00
+        };
+
+        const SINGLES_CHIPS = ['Charizard', 'Umbreon', 'Pikachu', 'Mewtwo', 'Gengar', 'Rayquaza', 'Lugia', 'Eevee'];
+        const SEALED_CHIPS = ['Surging Sparks', 'Prismatic Evolutions', '151', 'Paldean Fates', 'Crown Zenith', 'Evolving Skies', 'Twilight Masquerade'];
+
+        // Built-in fallback catalog of popular sealed products (used if external CORS proxy is slow/offline)
+        const BUILTIN_SEALED_CATALOG = [
+            { id: 'sealed-565606', itemType: 'sealed', tcgcsvGroupId: 23651, tcgcsvProductId: 565606, name: 'Surging Sparks - Booster Box', set: 'Scarlet & Violet: Surging Sparks', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/565606_in_400x400.jpg', unitPrice: 175.00 },
+            { id: 'sealed-565607', itemType: 'sealed', tcgcsvGroupId: 23651, tcgcsvProductId: 565607, name: 'Surging Sparks - Elite Trainer Box', set: 'Scarlet & Violet: Surging Sparks', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/565607_in_400x400.jpg', unitPrice: 54.99 },
+            { id: 'sealed-565610', itemType: 'sealed', tcgcsvGroupId: 23651, tcgcsvProductId: 565610, name: 'Surging Sparks - Booster Bundle', set: 'Scarlet & Violet: Surging Sparks', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/565610_in_400x400.jpg', unitPrice: 34.50 },
+            { id: 'sealed-593355', itemType: 'sealed', tcgcsvGroupId: 23821, tcgcsvProductId: 593355, name: 'Prismatic Evolutions - Elite Trainer Box', set: 'Scarlet & Violet: Prismatic Evolutions', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/593355_in_400x400.jpg', unitPrice: 115.00 },
+            { id: 'sealed-593358', itemType: 'sealed', tcgcsvGroupId: 23821, tcgcsvProductId: 593358, name: 'Prismatic Evolutions - Booster Bundle', set: 'Scarlet & Violet: Prismatic Evolutions', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/593358_in_400x400.jpg', unitPrice: 62.00 },
+            { id: 'sealed-518832', itemType: 'sealed', tcgcsvGroupId: 23237, tcgcsvProductId: 518832, name: 'Scarlet & Violet: 151 - Ultra-Premium Collection', set: 'Scarlet & Violet: 151', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/518832_in_400x400.jpg', unitPrice: 215.00 },
+            { id: 'sealed-502005', itemType: 'sealed', tcgcsvGroupId: 23237, tcgcsvProductId: 502005, name: 'Scarlet & Violet: 151 - Elite Trainer Box', set: 'Scarlet & Violet: 151', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/502005_in_400x400.jpg', unitPrice: 118.00 },
+            { id: 'sealed-502007', itemType: 'sealed', tcgcsvGroupId: 23237, tcgcsvProductId: 502007, name: 'Scarlet & Violet: 151 - Booster Bundle', set: 'Scarlet & Violet: 151', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/502007_in_400x400.jpg', unitPrice: 55.00 },
+            { id: 'sealed-528039', itemType: 'sealed', tcgcsvGroupId: 23353, tcgcsvProductId: 528039, name: 'Paldean Fates - Elite Trainer Box', set: 'Scarlet & Violet: Paldean Fates', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/528039_in_400x400.jpg', unitPrice: 64.00 },
+            { id: 'sealed-528044', itemType: 'sealed', tcgcsvGroupId: 23353, tcgcsvProductId: 528044, name: 'Paldean Fates - Booster Bundle', set: 'Scarlet & Violet: Paldean Fates', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/528044_in_400x400.jpg', unitPrice: 38.00 },
+            { id: 'sealed-453459', itemType: 'sealed', tcgcsvGroupId: 17688, tcgcsvProductId: 453459, name: 'Crown Zenith - Elite Trainer Box', set: 'Crown Zenith', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/453459_in_400x400.jpg', unitPrice: 68.00 },
+            { id: 'sealed-243678', itemType: 'sealed', tcgcsvGroupId: 2848, tcgcsvProductId: 243678, name: 'Evolving Skies - Booster Box', set: 'SWSH07: Evolving Skies', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/243678_in_400x400.jpg', unitPrice: 825.00 },
+            { id: 'sealed-243681', itemType: 'sealed', tcgcsvGroupId: 2848, tcgcsvProductId: 243681, name: 'Evolving Skies - Elite Trainer Box (Umbreon)', set: 'SWSH07: Evolving Skies', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/243681_in_400x400.jpg', unitPrice: 145.00 },
+            { id: 'sealed-543844', itemType: 'sealed', tcgcsvGroupId: 23473, tcgcsvProductId: 543844, name: 'Twilight Masquerade - Booster Box', set: 'Scarlet & Violet: Twilight Masquerade', number: 'Sealed Product', rarity: 'Sealed Product', image: 'https://tcgplayer-cdn.tcgplayer.com/product/543844_in_400x400.jpg', unitPrice: 148.00 }
+        ];
+
+        const DEFAULT_CARDS = [
+            {
+                id: 'base1-4',
+                itemType: 'single',
+                name: 'Charizard',
+                set: 'Base Set',
+                number: '4/102',
+                rarity: 'Rare Holo',
+                condition: 'LP',
+                quantity: 1,
+                unitPrice: 345.00,
+                image: 'https://assets.tcgdex.net/en/base/base1/4/high.webp',
+                isHolo: true,
+                addedAt: Date.now() - 40000
+            },
+            {
+                id: 'swsh7-215',
+                itemType: 'single',
+                name: 'Umbreon VMAX',
+                set: 'Evolving Skies',
+                number: '215/203',
+                rarity: 'Secret Rare',
+                condition: 'NM',
+                quantity: 1,
+                unitPrice: 895.00,
+                image: 'https://assets.tcgdex.net/en/swsh/swsh7/215/high.webp',
+                isHolo: true,
+                addedAt: Date.now() - 30000
+            },
+            {
+                id: 'sv03.5-199',
+                itemType: 'single',
+                name: 'Charizard ex',
+                set: '151',
+                number: '199/165',
+                rarity: 'Special Illustration Rare',
+                condition: 'NM',
+                quantity: 1,
+                unitPrice: 148.50,
+                image: 'https://assets.tcgdex.net/en/sv/sv03.5/199/high.webp',
+                isHolo: true,
+                addedAt: Date.now() - 20000
+            },
+            {
+                id: 'sealed-565606',
+                itemType: 'sealed',
+                tcgcsvGroupId: 23651,
+                tcgcsvProductId: 565606,
+                name: 'Surging Sparks - Booster Box',
+                set: 'Scarlet & Violet: Surging Sparks',
+                number: 'Sealed Product',
+                rarity: 'Sealed Product',
+                condition: 'Sealed',
+                quantity: 1,
+                unitPrice: 175.00,
+                image: 'https://tcgplayer-cdn.tcgplayer.com/product/565606_in_400x400.jpg',
+                isHolo: false,
+                addedAt: Date.now() - 10000
+            }
+        ];
+
+        // Global Application State
+        let appState = {
+            activePortfolioId: 'default',
+            portfolios: []
+        };
+        let sharedShowcasePortfolio = null;
+        let activeFilter = 'all';
+        let binderSearchTerm = '';
+        let binderSortBy = 'recent';
+        let searchCatalogMode = 'singles';
+        let activeTimeframe = '1M';
+        let portfolioChartInstance = null;
+        let tcgcsvGroupsCache = null;
+
+        function isReadOnlySharedView() {
+            return sharedShowcasePortfolio !== null;
+        }
+
+        function getActivePortfolio() {
+            if (isReadOnlySharedView()) return sharedShowcasePortfolio;
+            return appState.portfolios.find(p => p.id === appState.activePortfolioId) || appState.portfolios[0] || null;
+        }
+
+        function computeCollectionValue(cards = []) {
+            return cards.reduce((sum, c) => sum + ((Number(c.unitPrice) || 0) * (Number(c.quantity) || 1)), 0);
+        }
+
+        function buildSeedHistory(currentTotal) {
+            const now = Date.now();
+            const dayMs = 24 * 60 * 60 * 1000;
+            const points = [];
+            const multipliers = [0.86, 0.88, 0.87, 0.91, 0.94, 0.93, 0.96, 0.98, 0.99, 1.0];
+            for (let i = 0; i < multipliers.length; i++) {
+                const daysAgo = (multipliers.length - 1 - i) * 18;
+                points.push({
+                    t: now - daysAgo * dayMs,
+                    v: Number((currentTotal * multipliers[i]).toFixed(2))
+                });
+            }
+            return points;
+        }
+
+        function recordHistoryPoint(portfolio, force = false) {
+            if (!portfolio) return;
+            if (!Array.isArray(portfolio.history)) portfolio.history = [];
+            const now = Date.now();
+            const val = Number(computeCollectionValue(portfolio.cards).toFixed(2));
+            const last = portfolio.history[portfolio.history.length - 1];
+            if (!last || force || (now - last.t) > 60000 || Math.abs(last.v - val) > 0.009) {
+                portfolio.history.push({ t: now, v: val });
+                if (portfolio.history.length > 400) {
+                    portfolio.history = portfolio.history.slice(-400);
+                }
+            }
+        }
+
+        // TCGCSV Sealed Products Fetcher with CORS Proxy Relay + Built-In Fallback
+        async function fetchJsonWithCorsFallback(targetUrl) {
+            const endpoints = [
+                targetUrl,
+                `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`,
+                `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`
+            ];
+            let lastErr = null;
+            for (const url of endpoints) {
+                try {
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 6500);
+                    const res = await fetch(url, { signal: controller.signal });
+                    clearTimeout(timer);
+                    if (!res.ok) continue;
+                    const text = await res.text();
+                    const parsed = JSON.parse(text);
+                    if (parsed) return parsed;
+                } catch (e) {
+                    lastErr = e;
+                }
+            }
+            throw lastErr || new Error('CORS relay unreachable');
+        }
+
+        async function getTCGCSVGroups() {
+            if (tcgcsvGroupsCache) return tcgcsvGroupsCache;
+            const json = await fetchJsonWithCorsFallback(`${TCGCSV_BASE}/groups`);
+            const groups = Array.isArray(json.results) ? json.results : (Array.isArray(json) ? json : []);
+            groups.sort((a, b) => (b.groupId || 0) - (a.groupId || 0));
+            tcgcsvGroupsCache = groups;
+            return groups;
+        }
+
+        function searchBuiltinSealedCatalog(query) {
+            const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            return BUILTIN_SEALED_CATALOG.filter(item => {
+                const hay = `${item.name} ${item.set}`.toLowerCase();
+                return words.every(w => hay.includes(w));
+            });
+        }
+
+        async function searchTCGCSVSealedProducts(query) {
+            const q = query.trim().toLowerCase();
+            if (!q) return [];
+
+            const fallbackMatches = searchBuiltinSealedCatalog(q);
+
+            try {
+                const groups = await getTCGCSVGroups();
+                const genericTerms = ['booster', 'box', 'etb', 'elite trainer', 'bundle', 'tin', 'upc', 'collection', 'blister', 'pack'];
+                const isGenericProductQuery = genericTerms.some(term => q === term || q.startsWith(term + ' '));
+
+                let candidateGroups = groups.filter(g => (g.name || '').toLowerCase().includes(q));
+                if (candidateGroups.length === 0) {
+                    const tokens = q.split(/\s+/).filter(t => t.length > 2 && !genericTerms.includes(t));
+                    if (tokens.length > 0) {
+                        candidateGroups = groups.filter(g => {
+                            const gn = (g.name || '').toLowerCase();
+                            return tokens.some(tok => gn.includes(tok));
+                        });
+                    }
+                }
+                if (candidateGroups.length === 0 || isGenericProductQuery) {
+                    candidateGroups = groups.slice(0, 5);
+                } else {
+                    candidateGroups = candidateGroups.slice(0, 4);
+                }
+
+                const matchedSealed = [];
+                for (const grp of candidateGroups) {
+                    try {
+                        const [prodJson, priceJson] = await Promise.all([
+                            fetchJsonWithCorsFallback(`${TCGCSV_BASE}/${grp.groupId}/products`),
+                            fetchJsonWithCorsFallback(`${TCGCSV_BASE}/${grp.groupId}/prices`).catch(() => ({ results: [] }))
+                        ]);
+                        const products = Array.isArray(prodJson.results) ? prodJson.results : [];
+                        const priceMap = new Map();
+                        const prices = Array.isArray(priceJson.results) ? priceJson.results : [];
+                        prices.forEach(p => {
+                            const val = p.marketPrice ?? p.midPrice ?? p.lowPrice ?? 0;
+                            if (val > 0 && (!priceMap.has(p.productId) || p.subTypeName === 'Normal')) {
+                                priceMap.set(p.productId, Number(val.toFixed(2)));
+                            }
+                        });
+
+                        const queryWords = q.split(/\s+/).filter(w => w.length > 1);
+                        const sealedInGroup = products.filter(p => {
+                            const ext = Array.isArray(p.extendedData) ? p.extendedData : [];
+                            const hasCardNumber = ext.some(e => e.name === 'Number' && e.value);
+                            if (hasCardNumber) return false;
+                            const nameLower = (p.name || '').toLowerCase();
+                            const looksSealed = /box|etb|elite trainer|bundle|tin|collection|blister|pack|deck|case|display|kit|binder|portfolio/.test(nameLower);
+                            if (!looksSealed) return false;
+                            const combinedText = `${nameLower} ${(grp.name || '').toLowerCase()}`;
+                            return queryWords.every(w => combinedText.includes(w));
+                        });
+
+                        for (const sp of sealedInGroup) {
+                            matchedSealed.push({
+                                id: `sealed-${sp.productId}`,
+                                itemType: 'sealed',
+                                tcgcsvGroupId: grp.groupId,
+                                tcgcsvProductId: sp.productId,
+                                name: sp.name,
+                                set: grp.name || 'Pokémon Sealed',
+                                number: 'Sealed Product',
+                                rarity: 'Sealed Product',
+                                image: sp.imageUrl || `https://tcgplayer-cdn.tcgplayer.com/product/${sp.productId}_in_400x400.jpg`,
+                                unitPrice: priceMap.get(sp.productId) || 0
+                            });
+                        }
+                    } catch (e) {
+                        console.warn('Group fetch skipped:', grp.groupId, e);
+                    }
+                    if (matchedSealed.length >= 20) break;
+                }
+
+                if (matchedSealed.length > 0) {
+                    return matchedSealed.slice(0, 20);
+                }
+                return fallbackMatches;
+            } catch (err) {
+                console.warn('TCGCSV live fetch failed, using built-in sealed catalog:', err);
+                return fallbackMatches;
+            }
+        }
+
+        function saveState(recordChartSnapshot = false) {
+            if (isReadOnlySharedView()) return;
+            try {
+                const active = getActivePortfolio();
+                if (recordChartSnapshot && active) {
+                    recordHistoryPoint(active, false);
+                }
+                localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(appState));
+            } catch (err) {
+                console.error('Failed to save to localStorage:', err);
+                showToast('Storage quota warning: could not save locally.', 'danger');
+            }
+        }
+
+        function loadState() {
+            try {
+                const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
+                if (rawV2) {
+                    const parsed = JSON.parse(rawV2);
+                    if (parsed && Array.isArray(parsed.portfolios) && parsed.portfolios.length > 0) {
+                        appState = parsed;
+                        return;
+                    }
+                }
+
+                // Migrate from v1 single-binder storage if present
+                const rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY_V1);
+                let initialCards = structuredClone(DEFAULT_CARDS);
+                if (rawV1) {
+                    const parsedV1 = JSON.parse(rawV1);
+                    if (Array.isArray(parsedV1) && parsedV1.length > 0) {
+                        initialCards = parsedV1.map(c => ({
+                            ...c,
+                            itemType: c.itemType || 'single'
+                        }));
+                    }
+                }
+
+                const initialVal = computeCollectionValue(initialCards);
+                appState = {
+                    activePortfolioId: 'default',
+                    portfolios: [
+                        {
+                            id: 'default',
+                            name: 'Main Vault',
+                            cards: initialCards,
+                            history: buildSeedHistory(initialVal)
+                        }
+                    ]
+                };
+                saveState(false);
+            } catch (err) {
+                console.error('Failed to load state:', err);
+                const initialCards = structuredClone(DEFAULT_CARDS);
+                appState = {
+                    activePortfolioId: 'default',
+                    portfolios: [
+                        {
+                            id: 'default',
+                            name: 'Main Vault',
+                            cards: initialCards,
+                            history: buildSeedHistory(computeCollectionValue(initialCards))
+                        }
+                    ]
+                };
+            }
+        }
+
+        // =========================================================================
+        // 3. SHAREABLE PORTFOLIO URL (#share=...) ENCODING & DECODING
+        // =========================================================================
+        function encodeSharePayload(portfolio) {
+            const compact = {
+                n: portfolio.name,
+                c: portfolio.cards.map(item => ({
+                    i: item.id,
+                    t: item.itemType === 'sealed' ? 's' : 'c',
+                    n: item.name,
+                    s: item.set,
+                    num: item.number,
+                    r: item.rarity,
+                    c: item.condition,
+                    q: item.quantity,
+                    p: Number((Number(item.unitPrice) || 0).toFixed(2)),
+                    img: item.image,
+                    h: item.isHolo ? 1 : 0,
+                    gid: item.tcgcsvGroupId || undefined,
+                    pid: item.tcgcsvProductId || undefined
+                }))
+            };
+            const jsonStr = JSON.stringify(compact);
+            // UTF-8 safe base64url encoding
+            const utf8Bytes = new TextEncoder().encode(jsonStr);
+            let binary = '';
+            utf8Bytes.forEach(b => binary += String.fromCharCode(b));
+            return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        function decodeSharePayload(encoded) {
+            try {
+                let b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+                while (b64.length % 4) b64 += '=';
+                const binary = atob(b64);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                const jsonStr = new TextDecoder().decode(bytes);
+                const parsed = JSON.parse(jsonStr);
+                if (!parsed || !Array.isArray(parsed.c)) return null;
+
+                const cards = parsed.c.map((x, idx) => ({
+                    id: x.i || `shared-${idx}`,
+                    itemType: x.t === 's' ? 'sealed' : 'single',
+                    name: x.n || 'Unknown Item',
+                    set: x.s || 'Pokémon TCG',
+                    number: x.num || '',
+                    rarity: x.r || 'Common',
+                    condition: x.c || (x.t === 's' ? 'Sealed' : 'NM'),
+                    quantity: Number(x.q) || 1,
+                    unitPrice: Number(x.p) || 0,
+                    image: x.img || '',
+                    isHolo: Boolean(x.h),
+                    tcgcsvGroupId: x.gid,
+                    tcgcsvProductId: x.pid,
+                    addedAt: Date.now() - idx * 1000
+                }));
+
+                return {
+                    id: 'shared-showcase',
+                    name: parsed.n || 'Shared Portfolio',
+                    cards,
+                    history: buildSeedHistory(computeCollectionValue(cards))
+                };
+            } catch (err) {
+                console.warn('Invalid share hash payload:', err);
+                return null;
+            }
+        }
+
+        function checkUrlShareHash() {
+            const hash = window.location.hash || '';
+            if (hash.startsWith('#share=')) {
+                const token = hash.slice(7);
+                const decoded = decodeSharePayload(token);
+                if (decoded) {
+                    sharedShowcasePortfolio = decoded;
+                    document.getElementById('shared-view-banner').classList.remove('hidden');
+                    document.getElementById('shared-portfolio-title').textContent = decoded.name;
+                    document.getElementById('search-catalog-section').classList.add('hidden');
+                    document.getElementById('portfolio-switcher-bar').classList.add('hidden');
+                    return;
+                }
+            }
+            sharedShowcasePortfolio = null;
+            document.getElementById('shared-view-banner').classList.add('hidden');
+            document.getElementById('search-catalog-section').classList.remove('hidden');
+            document.getElementById('portfolio-switcher-bar').classList.remove('hidden');
+        }
+
+        // =========================================================================
+        // 4. UI UTILITIES (TOASTS, CLIPBOARD, CONFIRMATION, FORMATTERS)
+        // =========================================================================
+        function formatCurrency(val) {
+            const num = Number(val) || 0;
+            return new Intl.NumberFormat('en-US', {
+                style: 'currency',
+                currency: 'USD',
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(num);
+        }
+
+        function escapeHTML(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function copyTextFallback(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            let ok = false;
+            try {
+                ok = document.execCommand('copy');
+            } catch (e) {
+                ok = false;
+            }
+            document.body.removeChild(ta);
+            return ok;
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200',
+                danger: 'bg-rose-950/95 border-rose-500/40 text-rose-200',
+                info: 'bg-slate-900/95 border-sky-500/40 text-sky-200'
+            };
+            const icons = {
+                success: 'fa-circle-check text-emerald-400',
+                danger: 'fa-circle-exclamation text-rose-400',
+                info: 'fa-circle-info text-sky-400'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `toast-enter pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border shadow-2xl backdrop-blur-md text-xs sm:text-sm font-medium ${colors[type] || colors.info}`;
+            toast.innerHTML = `
+                <i class="fa-solid ${icons[type] || icons.info} text-base shrink-0"></i>
+                <span class="flex-1">${escapeHTML(message)}</span>
+            `;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(20px)';
+                toast.style.transition = 'all 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, 3400);
+        }
+
+        function showConfirmModal(title, message, onConfirm) {
+            const modal = document.getElementById('confirm-modal');
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const cleanup = () => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                document.getElementById('confirm-ok-btn').onclick = null;
+                document.getElementById('confirm-cancel-btn').onclick = null;
+            };
+
+            document.getElementById('confirm-cancel-btn').onclick = cleanup;
+            document.getElementById('confirm-ok-btn').onclick = () => {
+                cleanup();
+                onConfirm();
+            };
+        }
+
+        // =========================================================================
+        // 5. TCGDEX SINGLES API & TCGCSV SEALED PRODUCT API HELPERS
+        // =========================================================================
+        function extractPriceFromTCGdex(cardData) {
+            if (!cardData || !cardData.pricing) return 0;
+            const tcg = cardData.pricing.tcgplayer;
+            if (tcg) {
+                const variantOrder = [
+                    'holofoil',
+                    'normal',
+                    'reverse-holofoil',
+                    '1st-edition-holofoil',
+                    '1st-edition',
+                    'unlimited-holofoil',
+                    'unlimited'
+                ];
+                for (const variant of variantOrder) {
+                    const entry = tcg[variant];
+                    if (entry) {
+                        const price = entry.marketPrice ?? entry.midPrice ?? entry.lowPrice;
+                        if (typeof price === 'number' && price > 0) {
+                            return Number(price.toFixed(2));
+                        }
+                    }
+                }
+            }
+            const cm = cardData.pricing.cardmarket;
+            if (cm) {
+                const eurPrice = cm.trend ?? cm.avg ?? cm.avg7 ?? cm.avg30 ?? cm.low;
+                if (typeof eurPrice === 'number' && eurPrice > 0) {
+                    return Number((eurPrice * EUR_TO_USD_RATE).toFixed(2));
+                }
+            }
+            return 0;
+        }
+
+        function buildCardImageUrl(baseImageUrl, quality = 'high') {
+            if (!baseImageUrl) return 'https://placehold.co/300x420/1e293b/94a3b8?text=No+Card+Art';
+            if (baseImageUrl.endsWith('.webp') || baseImageUrl.endsWith('.png') || baseImageUrl.endsWith('.jpg')) {
+                return baseImageUrl;
+            }
+            return `${baseImageUrl}/${quality}.webp`;
+        }
+
+        function isDefaultHoloRarity(rarity = '') {
+            const r = rarity.toLowerCase();
+            return r.includes('holo') || r.includes('rare') || r.includes('ultra') || r.includes('secret') || r.includes('illustration') || r.includes('vmax') || r.includes('vstar') || r.includes('ex') || r.includes('gx');
+        }
+
+        async function searchTCGdexCards(query) {
+            const trimmed = query.trim();
+            if (!trimmed) return [];
+            const url = `${TCGDEX_API_BASE}/cards?name=${encodeURIComponent(trimmed)}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`TCGdex HTTP ${res.status}`);
+            const data = await res.json();
+            return Array.isArray(data) ? data.slice(0, 20) : [];
+        }
+
+        async function fetchTCGdexCardDetail(cardId) {
+            const url = `${TCGDEX_API_BASE}/cards/${encodeURIComponent(cardId)}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`TCGdex detail HTTP ${res.status}`);
+            return await res.json();
+        }
+
+        // =========================================================================
+        // 6. PORTFOLIO MUTATIONS (ADD, QUANTITY, CONDITION, PRICE, REMOVE)
+        // =========================================================================
+        function addItemToActivePortfolio(itemPayload) {
+            if (isReadOnlySharedView()) {
+                showToast('Exit Shared Showcase mode first to edit your own vault.', 'info');
+                return 'blocked';
+            }
+            const portfolio = getActivePortfolio();
+            if (!portfolio) return 'blocked';
+
+            const existing = portfolio.cards.find(
+                c => c.id === itemPayload.id && c.condition === itemPayload.condition
+            );
+
+            if (existing) {
+                existing.quantity += 1;
+                existing.addedAt = Date.now();
+                return 'incremented';
+            } else {
+                portfolio.cards.unshift({
+                    ...itemPayload,
+                    quantity: itemPayload.quantity || 1,
+                    addedAt: Date.now()
+                });
+                return 'added';
+            }
+        }
+
+        function updateCardQuantity(index, delta) {
+            if (isReadOnlySharedView()) return;
+            const portfolio = getActivePortfolio();
+            const card = portfolio.cards[index];
+            if (!card) return;
+            const nextQty = card.quantity + delta;
+            if (nextQty <= 0) {
+                removeCard(index);
+                return;
+            }
+            card.quantity = nextQty;
+            saveState(true);
+            renderAll();
+        }
+
+        function updateCardCondition(index, newCondition) {
+            if (isReadOnlySharedView()) return;
+            const portfolio = getActivePortfolio();
+            const card = portfolio.cards[index];
+            if (!card || card.itemType === 'sealed') return;
+
+            const oldMult = CONDITION_MULTIPLIERS[card.condition] || 1.0;
+            const newMult = CONDITION_MULTIPLIERS[newCondition] || 1.0;
+            if (card.unitPrice > 0 && oldMult > 0) {
+                const baseNmPrice = card.unitPrice / oldMult;
+                card.unitPrice = Number((baseNmPrice * newMult).toFixed(2));
+            }
+            card.condition = newCondition;
+            saveState(true);
+            renderAll();
+            showToast(`Updated ${card.name} to ${newCondition}`, 'info');
+        }
+
+        function updateCardUnitPrice(index, rawPrice) {
+            if (isReadOnlySharedView()) return;
+            const portfolio = getActivePortfolio();
+            const card = portfolio.cards[index];
+            if (!card) return;
+            const parsed = parseFloat(rawPrice);
+            if (!isNaN(parsed) && parsed >= 0) {
+                card.unitPrice = Number(parsed.toFixed(2));
+                saveState(true);
+                renderAll();
+                showToast(`Set ${card.name} price to ${formatCurrency(card.unitPrice)}`, 'success');
+            }
+        }
+
+        function toggleCardHolo(index) {
+            if (isReadOnlySharedView()) return;
+            const portfolio = getActivePortfolio();
+            const card = portfolio.cards[index];
+            if (!card) return;
+            card.isHolo = !card.isHolo;
+            saveState(false);
+            renderAll();
+        }
+
+        function removeCard(index) {
+            if (isReadOnlySharedView()) return;
+            const portfolio = getActivePortfolio();
+            const card = portfolio.cards[index];
+            if (!card) return;
+            showConfirmModal(
+                'Remove Item',
+                `Remove "${card.name}" (${card.set}) from ${portfolio.name}?`,
+                () => {
+                    portfolio.cards.splice(index, 1);
+                    saveState(true);
+                    renderAll();
+                    showToast(`Removed ${card.name}`, 'info');
+                }
+            );
+        }
+
+        // =========================================================================
+        // 7. PORTFOLIO CHART RENDERING (1D, 1W, 1M, 3M, 6M)
+        // =========================================================================
+        function getTimeframeSeries(portfolio, timeframe) {
+            const now = Date.now();
+            const dayMs = 24 * 60 * 60 * 1000;
+            const windowMsMap = {
+                '1D': 1 * dayMs,
+                '1W': 7 * dayMs,
+                '1M': 30 * dayMs,
+                '3M': 90 * dayMs,
+                '6M': 180 * dayMs
+            };
+            const windowMs = windowMsMap[timeframe] || (30 * dayMs);
+            const cutoff = now - windowMs;
+            const currentVal = Number(computeCollectionValue(portfolio.cards).toFixed(2));
+
+            let rawPoints = Array.isArray(portfolio.history) ? [...portfolio.history] : [];
+            rawPoints.sort((a, b) => a.t - b.t);
+
+            let filtered = rawPoints.filter(pt => pt.t >= cutoff);
+            if (filtered.length === 0) {
+                const prior = rawPoints.filter(pt => pt.t < cutoff).pop();
+                const startVal = prior ? prior.v : currentVal;
+                filtered = [
+                    { t: cutoff, v: startVal },
+                    { t: now, v: currentVal }
+                ];
+            } else if (filtered.length === 1) {
+                filtered.unshift({ t: cutoff, v: filtered[0].v });
+            }
+
+            // Ensure latest point reflects live current value
+            const lastPt = filtered[filtered.length - 1];
+            if (Math.abs(lastPt.v - currentVal) > 0.009) {
+                filtered.push({ t: now, v: currentVal });
+            } else {
+                lastPt.v = currentVal;
+            }
+
+            const labels = filtered.map(pt => {
+                const d = new Date(pt.t);
+                if (timeframe === '1D') {
+                    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                }
+                return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+            });
+            const values = filtered.map(pt => pt.v);
+            return { labels, values };
+        }
+
+        function renderPortfolioChart() {
+            const portfolio = getActivePortfolio();
+            if (!portfolio) return;
+
+            const currentVal = computeCollectionValue(portfolio.cards);
+            document.getElementById('chart-portfolio-badge').textContent = portfolio.name;
+            document.getElementById('chart-current-value').textContent = formatCurrency(currentVal);
+
+            const { labels, values } = getTimeframeSeries(portfolio, activeTimeframe);
+            const startVal = values[0] ?? currentVal;
+            const diff = currentVal - startVal;
+            const pct = startVal > 0 ? ((diff / startVal) * 100) : 0;
+            const isPositive = diff >= 0;
+
+            const changeBadge = document.getElementById('chart-change-badge');
+            changeBadge.textContent = `${isPositive ? '+' : ''}${formatCurrency(diff)} (${isPositive ? '+' : ''}${pct.toFixed(2)}%)`;
+            changeBadge.className = isPositive
+                ? 'text-xs font-mono font-semibold px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400'
+                : 'text-xs font-mono font-semibold px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-400';
+
+            // Update active timeframe pill styling
+            document.querySelectorAll('.timeframe-btn').forEach(btn => {
+                if (btn.dataset.timeframe === activeTimeframe) {
+                    btn.className = 'timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition bg-sky-500 text-slate-950 shadow';
+                } else {
+                    btn.className = 'timeframe-btn px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition text-slate-400 hover:text-white';
+                }
+            });
+
+            if (typeof Chart === 'undefined') return;
+            const canvas = document.getElementById('portfolio-chart');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            const strokeColor = isPositive ? '#34d399' : '#fb7185';
+            const gradient = ctx.createLinearGradient(0, 0, 0, 220);
+            gradient.addColorStop(0, isPositive ? 'rgba(52, 211, 153, 0.28)' : 'rgba(251, 113, 133, 0.28)');
+            gradient.addColorStop(1, 'rgba(15, 23, 42, 0.0)');
+
+            if (portfolioChartInstance) {
+                portfolioChartInstance.destroy();
+            }
+
+            portfolioChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Portfolio Value',
+                        data: values,
+                        borderColor: strokeColor,
+                        borderWidth: 2.5,
+                        backgroundColor: gradient,
+                        fill: true,
+                        tension: 0.35,
+                        pointRadius: values.length <= 14 ? 3 : 0,
+                        pointHoverRadius: 5,
+                        pointBackgroundColor: strokeColor
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: '#0f172a',
+                            titleColor: '#94a3b8',
+                            bodyColor: '#f8fafc',
+                            borderColor: '#334155',
+                            borderWidth: 1,
+                            padding: 10,
+                            displayColors: false,
+                            callbacks: {
+                                label: (context) => `Value: ${formatCurrency(context.parsed.y)}`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                color: '#64748b',
+                                font: { family: 'JetBrains Mono', size: 10 },
+                                maxTicksLimit: 6
+                            }
+                        },
+                        y: {
+                            grid: { color: 'rgba(51, 65, 85, 0.35)' },
+                            ticks: {
+                                color: '#64748b',
+                                font: { family: 'JetBrains Mono', size: 10 },
+                                callback: (val) => '$' + Number(val).toLocaleString()
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // =========================================================================
+        // 8. RENDERING (HEADER KPIs, PORTFOLIO SELECTOR, CHIPS, BINDER GRID)
+        // =========================================================================
+        function renderPortfolioSwitcher() {
+            const select = document.getElementById('portfolio-select');
+            const active = getActivePortfolio();
+            if (!select || !active) return;
+
+            select.innerHTML = appState.portfolios.map(p => `
+                <option value="${escapeHTML(p.id)}" ${p.id === active.id ? 'selected' : ''}>
+                    ${escapeHTML(p.name)} (${p.cards.length})
+                </option>
+            `).join('');
+
+            document.getElementById('binder-heading-title').textContent = `${active.name} Binder`;
+        }
+
+        function renderPortfolioListModal() {
+            const container = document.getElementById('portfolio-list-container');
+            if (!container) return;
+
+            container.innerHTML = appState.portfolios.map(p => {
+                const isActive = p.id === appState.activePortfolioId;
+                const val = computeCollectionValue(p.cards);
+                return `
+                    <div class="flex items-center justify-between gap-3 p-3 rounded-2xl border ${isActive ? 'bg-indigo-950/40 border-indigo-500/50' : 'bg-slate-950/80 border-slate-800'}">
+                        <div class="min-w-0 flex-1 cursor-pointer" data-switch-portfolio="${escapeHTML(p.id)}">
+                            <div class="flex items-center gap-2">
+                                <span class="text-sm font-bold text-white truncate">${escapeHTML(p.name)}</span>
+                                ${isActive ? '<span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Active</span>' : ''}
+                            </div>
+                            <p class="text-xs text-slate-400 font-mono mt-0.5">${p.cards.length} unique • ${formatCurrency(val)}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            ${!isActive ? `<button type="button" data-switch-portfolio="${escapeHTML(p.id)}" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-indigo-600 text-xs font-semibold text-slate-200 hover:text-white transition">Open</button>` : ''}
+                            ${appState.portfolios.length > 1 ? `<button type="button" data-delete-portfolio="${escapeHTML(p.id)}" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-rose-600 text-slate-400 hover:text-white flex items-center justify-center transition" title="Delete Portfolio"><i class="fa-solid fa-trash-can text-xs"></i></button>` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderSuggestionChips() {
+            const bar = document.getElementById('suggestion-chips-bar');
+            const chips = searchCatalogMode === 'sealed' ? SEALED_CHIPS : SINGLES_CHIPS;
+            const label = searchCatalogMode === 'sealed' ? 'Popular Sets:' : 'Quick Singles:';
+
+            bar.innerHTML = `<span class="text-[11px] font-medium text-slate-500 shrink-0">${label}</span>` +
+                chips.map(term => `
+                    <button type="button" data-query="${escapeHTML(term)}" class="quick-search-chip px-3 py-1 rounded-full bg-slate-800/80 hover:bg-sky-500/20 text-slate-300 hover:text-sky-300 border border-slate-700/80 hover:border-sky-500/40 text-xs transition shrink-0">
+                        ${escapeHTML(term)}
+                    </button>
+                `).join('');
+        }
+
+        function renderSummaryMetrics() {
+            const portfolio = getActivePortfolio();
+            const cards = portfolio ? portfolio.cards : [];
+            const totalValue = computeCollectionValue(cards);
+            const totalQty = cards.reduce((sum, c) => sum + (Number(c.quantity) || 1), 0);
+
+            document.getElementById('total-value-display').textContent = formatCurrency(totalValue);
+            document.getElementById('total-cards-display').innerHTML = `${totalQty} <span class="text-[11px] font-sans font-normal text-slate-400">(${cards.length} unique)</span>`;
+        }
+
+        function renderBinderGrid() {
+            const grid = document.getElementById('inventory-grid');
+            const emptyState = document.getElementById('empty-binder-state');
+            const portfolio = getActivePortfolio();
+            const cards = portfolio ? portfolio.cards : [];
+            const readOnly = isReadOnlySharedView();
+
+            const indexed = cards.map((card, originalIndex) => ({ card, originalIndex }));
+
+            const filtered = indexed.filter(({ card }) => {
+                if (activeFilter === 'singles' && card.itemType === 'sealed') return false;
+                if (activeFilter === 'sealed' && card.itemType !== 'sealed') return false;
+                if (activeFilter === 'holo' && !card.isHolo) return false;
+                if (binderSearchTerm) {
+                    const q = binderSearchTerm.toLowerCase();
+                    const hay = `${card.name} ${card.set} ${card.number} ${card.rarity}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            filtered.sort((a, b) => {
+                const ca = a.card;
+                const cb = b.card;
+                if (binderSortBy === 'value-desc') return (cb.unitPrice * cb.quantity) - (ca.unitPrice * ca.quantity);
+                if (binderSortBy === 'price-desc') return cb.unitPrice - ca.unitPrice;
+                if (binderSortBy === 'qty-desc') return cb.quantity - ca.quantity;
+                if (binderSortBy === 'name-asc') return ca.name.localeCompare(cb.name);
+                return (cb.addedAt || 0) - (ca.addedAt || 0);
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            grid.innerHTML = filtered.map(({ card, originalIndex }) => {
+                const lineTotal = (Number(card.unitPrice) || 0) * (Number(card.quantity) || 1);
+                const isSealed = card.itemType === 'sealed';
+                const conditionOptions = ['NM', 'LP', 'MP', 'HP', 'DMG'].map(cond =>
+                    `<option value="${cond}" ${card.condition === cond ? 'selected' : ''}>${cond}</option>`
+                ).join('');
+
+                return `
+                    <article class="binder-card ${card.isHolo ? 'holo-card' : ''} bg-vault-900 border ${isSealed ? 'border-amber-500/30' : 'border-slate-800 hover:border-sky-500/40'} rounded-2xl overflow-hidden flex flex-col justify-between shadow-lg">
+                        <!-- Top Image Stage -->
+                        <div class="relative bg-gradient-to-b from-slate-900 via-slate-950 to-vault-900 p-4 flex items-center justify-center">
+                            <img
+                                src="${escapeHTML(card.image)}"
+                                alt="${escapeHTML(card.name)}"
+                                loading="lazy"
+                                onerror="this.onerror=null;this.src='https://placehold.co/300x420/1e293b/94a3b8?text=${encodeURIComponent(card.name)}';"
+                                class="h-52 w-auto object-contain rounded-xl shadow-xl"
+                            >
+                            <!-- Top-Left Badge (Sealed vs Holo) -->
+                            <div class="absolute top-3 left-3 flex flex-col gap-1">
+                                ${isSealed
+                                    ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md"><i class="fa-solid fa-box-open mr-1"></i>Sealed</span>`
+                                    : `<button type="button" data-action="toggle-holo" data-index="${originalIndex}" ${readOnly ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider backdrop-blur-md border transition ${card.isHolo ? 'bg-sky-500/20 border-sky-400/40 text-sky-300' : 'bg-slate-900/80 border-slate-700 text-slate-400'}">
+                                        ${card.isHolo ? '✦ Holo' : 'Non-Holo'}
+                                    </button>`
+                                }
+                            </div>
+                            <!-- Top-Right Delete Button -->
+                            ${!readOnly ? `
+                                <button type="button" data-action="remove" data-index="${originalIndex}" class="absolute top-3 right-3 w-7 h-7 rounded-lg bg-slate-900/85 hover:bg-rose-600 text-slate-400 hover:text-white border border-slate-700/80 flex items-center justify-center transition" title="Remove from binder">
+                                    <i class="fa-solid fa-trash-can text-xs"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+
+                        <!-- Metadata & Controls -->
+                        <div class="p-4 flex-1 flex flex-col justify-between gap-3 border-t border-slate-800/80">
+                            <div>
+                                <div class="flex items-start justify-between gap-2">
+                                    <h3 class="text-sm font-bold text-white leading-snug line-clamp-2" title="${escapeHTML(card.name)}">${escapeHTML(card.name)}</h3>
+                                </div>
+                                <p class="text-xs text-slate-400 mt-0.5 truncate">${escapeHTML(card.set)} • <span class="font-mono text-slate-300">${escapeHTML(card.number)}</span></p>
+                            </div>
+
+                            <!-- Quantity & Condition Row -->
+                            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
+                                <!-- Quantity Stepper -->
+                                <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl overflow-hidden">
+                                    <button type="button" data-action="qty-dec" data-index="${originalIndex}" ${readOnly ? 'disabled' : ''} class="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition">
+                                        <i class="fa-solid fa-minus text-[10px]"></i>
+                                    </button>
+                                    <span class="px-2.5 text-xs font-mono font-bold text-white">${card.quantity}</span>
+                                    <button type="button" data-action="qty-inc" data-index="${originalIndex}" ${readOnly ? 'disabled' : ''} class="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition">
+                                        <i class="fa-solid fa-plus text-[10px]"></i>
+                                    </button>
+                                </div>
+
+                                <!-- Condition Badge or Selector -->
+                                ${isSealed
+                                    ? `<span class="px-2.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs font-semibold">Factory Sealed</span>`
+                                    : `<select data-action="condition" data-index="${originalIndex}" ${readOnly ? 'disabled' : ''} class="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1 text-xs font-semibold text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer disabled:opacity-60">
+                                        ${conditionOptions}
+                                    </select>`
+                                }
+                            </div>
+
+                            <!-- Unit Price & Line Total Row -->
+                            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/60">
+                                <div>
+                                    <span class="block text-[10px] uppercase tracking-wider text-slate-500">Unit Market</span>
+                                    <div class="flex items-center gap-1 mt-0.5">
+                                        <span class="text-xs font-mono text-slate-400">$</span>
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            value="${Number(card.unitPrice).toFixed(2)}"
+                                            data-action="unit-price"
+                                            data-index="${originalIndex}"
+                                            ${readOnly ? 'disabled' : ''}
+                                            class="w-20 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-lg px-2 py-0.5 text-xs font-mono font-semibold text-slate-200 outline-none disabled:opacity-60"
+                                        >
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="block text-[10px] uppercase tracking-wider text-slate-500">Total Value</span>
+                                    <span class="text-sm font-mono font-extrabold text-emerald-400">${formatCurrency(lineTotal)}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        }
+
+        function renderAll() {
+            renderPortfolioSwitcher();
+            renderSummaryMetrics();
+            renderPortfolioChart();
+            renderBinderGrid();
+        }
+
+        // =========================================================================
+        // 9. SEARCH UI & RESULTS RENDERING (SINGLES + SEALED PRODUCTS)
+        // =========================================================================
+        function setSearchCatalogMode(mode) {
+            searchCatalogMode = mode;
+            const singlesBtn = document.getElementById('mode-singles-btn');
+            const sealedBtn = document.getElementById('mode-sealed-btn');
+            const input = document.getElementById('tcgdex-search-input');
+            const customSealedBar = document.getElementById('custom-sealed-bar');
+
+            if (mode === 'sealed') {
+                sealedBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-amber-500 text-slate-950 shadow flex items-center gap-1.5';
+                singlesBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white flex items-center gap-1.5';
+                input.placeholder = 'Search sealed sets or products (e.g. Surging Sparks, 151, Booster Box, ETB)...';
+                if (customSealedBar) customSealedBar.classList.remove('hidden');
+            } else {
+                singlesBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-sky-500 text-slate-950 shadow flex items-center gap-1.5';
+                sealedBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-white flex items-center gap-1.5';
+                input.placeholder = 'Search singles (e.g. Charizard, Umbreon, Pikachu)...';
+                if (customSealedBar) customSealedBar.classList.add('hidden');
+            }
+            renderSuggestionChips();
+            document.getElementById('tcgdex-results-wrapper').classList.add('hidden');
+        }
+
+        async function executeCatalogSearch(query) {
+            const q = (query || '').trim();
+            if (!q) return;
+
+            const wrapper = document.getElementById('tcgdex-results-wrapper');
+            const loading = document.getElementById('tcgdex-loading');
+            const loadingText = document.getElementById('tcgdex-loading-text');
+            const grid = document.getElementById('tcgdex-results-grid');
+            const countBadge = document.getElementById('tcgdex-results-count');
+            const heading = document.getElementById('search-results-heading');
+
+            wrapper.classList.remove('hidden');
+            loading.classList.remove('hidden');
+            grid.innerHTML = '';
+
+            try {
+                if (searchCatalogMode === 'sealed') {
+                    heading.textContent = 'TCGplayer Sealed Matches (TCGCSV)';
+                    loadingText.textContent = `Searching TCGplayer sealed catalog for "${q}"...`;
+                    const sealedResults = await searchTCGCSVSealedProducts(q);
+                    loading.classList.add('hidden');
+                    countBadge.textContent = sealedResults.length;
+
+                    if (sealedResults.length === 0) {
+                        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-slate-400">No sealed products matched "${escapeHTML(q)}". Try a set name like <strong>151</strong> or <strong>Surging Sparks</strong>.</div>`;
+                        return;
+                    }
+
+                    grid.innerHTML = sealedResults.map(sp => `
+                        <button type="button"
+                            data-item-type="sealed"
+                            data-sealed-json="${escapeHTML(JSON.stringify(sp))}"
+                            class="group bg-slate-950 hover:bg-slate-900 border border-slate-800 hover:border-amber-500/60 rounded-2xl p-3 text-left flex flex-col justify-between transition shadow-md">
+                            <div>
+                                <div class="aspect-square bg-slate-900 rounded-xl p-2 flex items-center justify-center mb-2.5 overflow-hidden">
+                                    <img src="${escapeHTML(sp.image)}" alt="${escapeHTML(sp.name)}" loading="lazy" onerror="this.onerror=null;this.src='https://placehold.co/300x300/1e293b/fbbf24?text=Sealed';" class="max-h-full max-w-full object-contain group-hover:scale-105 transition">
+                                </div>
+                                <span class="inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 mb-1">Sealed</span>
+                                <p class="text-xs font-bold text-white line-clamp-2 leading-snug">${escapeHTML(sp.name)}</p>
+                                <p class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHTML(sp.set)}</p>
+                            </div>
+                            <div class="mt-2.5 pt-2 border-t border-slate-800 flex items-center justify-between">
+                                <span class="text-xs font-mono font-bold text-emerald-400">${sp.unitPrice > 0 ? formatCurrency(sp.unitPrice) : 'Custom $'}</span>
+                                <span class="text-[11px] font-semibold text-amber-400 group-hover:translate-x-0.5 transition">+ Add</span>
+                            </div>
+                        </button>
+                    `).join('');
+                } else {
+                    heading.textContent = 'TCGdex Card Matches';
+                    loadingText.textContent = `Searching TCGdex for "${q}"...`;
+                    const cardResults = await searchTCGdexCards(q);
+                    loading.classList.add('hidden');
+                    countBadge.textContent = cardResults.length;
+
+                    if (cardResults.length === 0) {
+                        grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-slate-400">No singles matched "${escapeHTML(q)}".</div>`;
+                        return;
+                    }
+
+                    grid.innerHTML = cardResults.map(card => {
+                        const imgUrl = buildCardImageUrl(card.image, 'low');
+                        return `
+                            <button type="button"
+                                data-item-type="single"
+                                data-card-id="${escapeHTML(card.id)}"
+                                class="group bg-slate-950 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/60 rounded-2xl p-3 text-left flex flex-col justify-between transition shadow-md">
+                                <div>
+                                    <div class="aspect-[3/4] bg-slate-900 rounded-xl p-2 flex items-center justify-center mb-2.5 overflow-hidden">
+                                        <img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(card.name)}" loading="lazy" onerror="this.onerror=null;this.src='https://placehold.co/300x420/1e293b/38bdf8?text=Card';" class="max-h-full max-w-full object-contain rounded-lg group-hover:scale-105 transition">
+                                    </div>
+                                    <p class="text-xs font-bold text-white truncate">${escapeHTML(card.name)}</p>
+                                    <p class="text-[11px] font-mono text-slate-400 truncate mt-0.5">#${escapeHTML(card.localId || '')}</p>
+                                </div>
+                                <div class="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between">
+                                    <span class="text-[10px] text-slate-400">Live Price</span>
+                                    <span class="text-[11px] font-semibold text-sky-400 group-hover:translate-x-0.5 transition">+ Add</span>
+                                </div>
+                            </button>
+                        `;
+                    }).join('');
+                }
+            } catch (err) {
+                console.error('Catalog search failed:', err);
+                loading.classList.add('hidden');
+                grid.innerHTML = `<div class="col-span-full py-8 text-center text-sm text-rose-400">Search error: ${escapeHTML(err.message)}. Please check your connection and try again.</div>`;
+            }
+        }
+
+        // =========================================================================
+        // 10. LOCAL OCR & CAMERA CARD SCANNER
+        // =========================================================================
+        let cameraStream = null;
+        let autoScanTimer = null;
+        let isOcrRunning = false;
+
+        function stopCameraStream() {
+            if (autoScanTimer) {
+                clearInterval(autoScanTimer);
+                autoScanTimer = null;
+            }
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+                cameraStream = null;
+            }
+            const video = document.getElementById('camera-video');
+            if (video) video.srcObject = null;
+            document.getElementById('camera-viewfinder-wrap').classList.add('hidden');
+        }
+
+        async function startLiveViewfinder() {
+            const errBanner = document.getElementById('camera-error-banner');
+            const errText = document.getElementById('camera-error-text');
+            errBanner.classList.add('hidden');
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                errText.innerHTML = 'Live camera stream is not supported in this browser context. Tap <strong>Snap Card (Camera)</strong> to use your native camera!';
+                errBanner.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                stopCameraStream();
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1700 } },
+                    audio: false
+                });
+                const video = document.getElementById('camera-video');
+                video.srcObject = cameraStream;
+                await video.play();
+                document.getElementById('camera-viewfinder-wrap').classList.remove('hidden');
+
+                if (document.getElementById('autoscan-toggle').checked) {
+                    startAutoScanLoop();
+                }
+            } catch (err) {
+                console.warn('getUserMedia failed:', err);
+                errText.innerHTML = `Camera stream blocked (${escapeHTML(err.name || 'NotAllowedError')}). Tap <strong>Snap Card (Camera)</strong> above to capture directly with your iPhone/iPad Camera app!`;
+                errBanner.classList.remove('hidden');
+            }
+        }
+
+        function startAutoScanLoop() {
+            if (autoScanTimer) clearInterval(autoScanTimer);
+            autoScanTimer = setInterval(() => {
+                if (cameraStream && !isOcrRunning) {
+                    captureFrameFromVideo();
+                }
+            }, 2500);
+        }
+
+        function captureFrameFromVideo() {
+            const video = document.getElementById('camera-video');
+            const canvas = document.getElementById('scan-hidden-canvas');
+            if (!video || !video.videoWidth) return;
+
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+            runLocalOCROnDataUrl(dataUrl);
+        }
+
+        function handleScanImageFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                if (e.target && e.target.result) {
+                    runLocalOCROnDataUrl(e.target.result);
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function extractBestCardQueryFromOCR(rawText) {
+            const lines = (rawText || '')
+                .split(/\r?\n/)
+                .map(l => l.replace(/[^a-zA-Z0-9\s\-'éÉ]/g, ' ').replace(/\s+/g, ' ').trim())
+                .filter(l => l.length >= 3);
+
+            const skipWords = /^(basic|stage|evolves|from|hp|weakness|resistance|retreat|illus|trainer|supporter|item|energy|ability|rule|box)$/i;
+            for (const line of lines.slice(0, 6)) {
+                const cleaned = line
+                    .replace(/\b(HP|Basic|Stage\s*[12])\b/gi, '')
+                    .replace(/\b\d{2,3}\b/g, '')
+                    .trim();
+                if (cleaned.length >= 3 && !skipWords.test(cleaned)) {
+                    return cleaned.split(' ').slice(0, 3).join(' ');
+                }
+            }
+            return lines[0] ? lines[0].split(' ').slice(0, 2).join(' ') : '';
+        }
+
+        async function runLocalOCROnDataUrl(dataUrl) {
+            if (isOcrRunning) return;
+            isOcrRunning = true;
+
+            const previewWrap = document.getElementById('scan-preview-wrap');
+            const previewImg = document.getElementById('scan-snapshot-img');
+            const statusLabel = document.getElementById('scan-status-label');
+            const rawEl = document.getElementById('scan-ocr-raw');
+            const queryInput = document.getElementById('scan-query-override');
+
+            previewWrap.classList.remove('hidden');
+            previewImg.src = dataUrl;
+            statusLabel.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Reading card text locally...';
+            rawEl.textContent = 'Running on-device Tesseract OCR...';
+
+            try {
+                if (typeof Tesseract === 'undefined') {
+                    throw new Error('OCR engine still loading');
+                }
+                const result = await Tesseract.recognize(dataUrl, 'eng');
+                const text = (result && result.data && result.data.text) ? result.data.text : '';
+                const compactRaw = text.replace(/\s+/g, ' ').trim();
+                rawEl.textContent = compactRaw ? `OCR: "${compactRaw.slice(0, 90)}..."` : 'No clear text detected—type card name below.';
+
+                const guessedQuery = extractBestCardQueryFromOCR(text);
+                if (guessedQuery) {
+                    queryInput.value = guessedQuery;
+                    statusLabel.innerHTML = `<i class="fa-solid fa-check-circle text-emerald-400"></i> Detected: <span class="text-white">${escapeHTML(guessedQuery)}</span>`;
+                    await searchMatchesForScanner(guessedQuery);
+                } else {
+                    statusLabel.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-amber-400"></i> Enter card name below to search';
+                }
+            } catch (err) {
+                console.error('OCR failed:', err);
+                statusLabel.innerHTML = '<i class="fa-solid fa-circle-exclamation text-rose-400"></i> OCR unavailable—enter name manually';
+                rawEl.textContent = err.message || 'Could not read image';
+            } finally {
+                isOcrRunning = false;
+            }
+        }
+
+        async function searchMatchesForScanner(query) {
+            const q = (query || '').trim();
+            if (!q) return;
+
+            const section = document.getElementById('scan-matches-section');
+            const grid = document.getElementById('scan-matches-grid');
+            const countBadge = document.getElementById('scan-matches-count');
+
+            section.classList.remove('hidden');
+            grid.innerHTML = '<div class="col-span-full py-4 text-center text-xs text-slate-400"><i class="fa-solid fa-spinner fa-spin mr-1"></i> Matching TCGdex cards...</div>';
+
+            try {
+                const matches = await searchTCGdexCards(q);
+                countBadge.textContent = `${matches.length} found`;
+
+                if (matches.length === 0) {
+                    grid.innerHTML = `<div class="col-span-full py-4 text-center text-xs text-slate-400">No matches for "${escapeHTML(q)}". Refine the query above.</div>`;
+                    return;
+                }
+
+                grid.innerHTML = matches.slice(0, 9).map(card => `
+                    <button type="button" data-scan-card-id="${escapeHTML(card.id)}" class="bg-slate-950 hover:bg-slate-900 border border-slate-800 hover:border-sky-500 rounded-xl p-2 text-left flex flex-col justify-between transition">
+                        <img src="${escapeHTML(buildCardImageUrl(card.image, 'low'))}" alt="${escapeHTML(card.name)}" class="h-24 w-auto mx-auto object-contain rounded mb-1.5">
+                        <p class="text-[11px] font-bold text-white truncate">${escapeHTML(card.name)}</p>
+                        <p class="text-[10px] font-mono text-sky-400">#${escapeHTML(card.localId || '')} • + Add</p>
+                    </button>
+                `).join('');
+
+                // Auto-Add Top Match if toggled on
+                if (document.getElementById('autoadd-top-match').checked && matches[0]) {
+                    const topBtn = grid.querySelector('[data-scan-card-id]');
+                    if (topBtn) topBtn.click();
+                }
+            } catch (err) {
+                grid.innerHTML = `<div class="col-span-full py-4 text-center text-xs text-rose-400">Failed to fetch matches: ${escapeHTML(err.message)}</div>`;
+            }
+        }
+
+        // =========================================================================
+        // 11. PWA MANIFEST & APPLE TOUCH ICON INJECTION
+        // =========================================================================
+        function initPWAFeatures() {
+            try {
+                // Generate crisp 180x180 PokéVault icon on canvas
+                const iconCanvas = document.createElement('canvas');
+                iconCanvas.width = 180;
+                iconCanvas.height = 180;
+                const ctx = iconCanvas.getContext('2d');
+                ctx.fillStyle = '#0b0f19';
+                ctx.fillRect(0, 0, 180, 180);
+
+                // Top red half
+                ctx.beginPath();
+                ctx.arc(90, 90, 64, Math.PI, 0);
+                ctx.fillStyle = '#ef4444';
+                ctx.fill();
+
+                // Bottom white half
+                ctx.beginPath();
+                ctx.arc(90, 90, 64, 0, Math.PI);
+                ctx.fillStyle = '#f8fafc';
+                ctx.fill();
+
+                // Center band & button
+                ctx.fillStyle = '#0b0f19';
+                ctx.fillRect(24, 83, 132, 14);
+                ctx.beginPath();
+                ctx.arc(90, 90, 20, 0, Math.PI * 2);
+                ctx.fillStyle = '#0b0f19';
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(90, 90, 11, 0, Math.PI * 2);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fill();
+
+                const iconDataUrl = iconCanvas.toDataURL('image/png');
+                const appleLink = document.getElementById('apple-touch-icon-link');
+                if (appleLink) appleLink.href = iconDataUrl;
+
+                const manifest = {
+                    name: 'PokéVault — Pokémon Portfolio Tracker',
+                    short_name: 'PokéVault',
+                    start_url: '.',
+                    display: 'standalone',
+                    background_color: '#0b0f19',
+                    theme_color: '#0b0f19',
+                    icons: [{ src: iconDataUrl, sizes: '180x180', type: 'image/png' }]
+                };
+                const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+                const manifestLink = document.getElementById('pwa-manifest-link');
+                if (manifestLink) manifestLink.href = URL.createObjectURL(manifestBlob);
+
+                // Show iOS Add-to-Home-Screen banner only on iOS Safari when not already standalone
+                const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+                const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+                const dismissed = localStorage.getItem('pokevault_ios_banner_dismissed') === '1';
+                if (isIOS && !isStandalone && !dismissed) {
+                    document.getElementById('ios-install-banner').classList.remove('hidden');
+                }
+            } catch (e) {
+                console.warn('PWA init skipped:', e);
+            }
+        }
+
+        // =========================================================================
+        // 12. EVENT LISTENERS
+        // =========================================================================
+        // iOS Banner Dismiss
+        document.getElementById('dismiss-ios-banner').addEventListener('click', () => {
+            document.getElementById('ios-install-banner').classList.add('hidden');
+            localStorage.setItem('pokevault_ios_banner_dismissed', '1');
+        });
+
+        // Exit Shared Showcase Mode
+        document.getElementById('exit-shared-view-btn').addEventListener('click', () => {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+            checkUrlShareHash();
+            renderAll();
+            showToast('Returned to your personal vault!', 'info');
+        });
+
+        // Share Portfolio Link Button (Desktop + Mobile)
+        async function handleSharePortfolio() {
+            const active = getActivePortfolio();
+            if (!active) return;
+            const token = encodeSharePayload(active);
+            const baseUrl = `${window.location.origin}${window.location.pathname}`;
+            const shareUrl = `${baseUrl}#share=${token}`;
+
+            if (navigator.share && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+                try {
+                    await navigator.share({
+                        title: `PokéVault — ${active.name}`,
+                        text: `Check out my ${active.name} Pokémon portfolio (${formatCurrency(computeCollectionValue(active.cards))})!`,
+                        url: shareUrl
+                    });
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                }
+            }
+
+            if (copyTextFallback(shareUrl)) {
+                showToast(`Copied shareable link for "${active.name}"!`, 'success');
+            } else {
+                showToast('Could not copy link automatically.', 'danger');
+            }
+        }
+        document.getElementById('share-portfolio-btn').addEventListener('click', handleSharePortfolio);
+        document.getElementById('mobile-share-btn').addEventListener('click', handleSharePortfolio);
+
+        // Portfolio Switcher & Modal Controls
+        document.getElementById('portfolio-select').addEventListener('change', (e) => {
+            appState.activePortfolioId = e.target.value;
+            saveState(false);
+            renderAll();
+            const active = getActivePortfolio();
+            if (active) showToast(`Switched to "${active.name}"`, 'info');
+        });
+
+        document.getElementById('open-portfolio-modal-btn').addEventListener('click', () => {
+            renderPortfolioListModal();
+            const modal = document.getElementById('portfolio-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        });
+
+        document.getElementById('close-portfolio-modal-btn').addEventListener('click', () => {
+            const modal = document.getElementById('portfolio-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        });
+
+        document.getElementById('create-portfolio-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const input = document.getElementById('new-portfolio-name');
+            const name = input.value.trim();
+            if (!name) return;
+
+            const newId = 'vault-' + Date.now();
+            appState.portfolios.push({
+                id: newId,
+                name,
+                cards: [],
+                history: [{ t: Date.now(), v: 0 }]
+            });
+            appState.activePortfolioId = newId;
+            input.value = '';
+            saveState(false);
+            renderPortfolioListModal();
+            renderAll();
+            showToast(`Created portfolio "${name}"!`, 'success');
+        });
+
+        document.getElementById('portfolio-list-container').addEventListener('click', (e) => {
+            const switchBtn = e.target.closest('[data-switch-portfolio]');
+            if (switchBtn) {
+                appState.activePortfolioId = switchBtn.dataset.switchPortfolio;
+                saveState(false);
+                renderPortfolioListModal();
+                renderAll();
+                const modal = document.getElementById('portfolio-modal');
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                return;
+            }
+
+            const delBtn = e.target.closest('[data-delete-portfolio]');
+            if (delBtn && appState.portfolios.length > 1) {
+                const targetId = delBtn.dataset.deletePortfolio;
+                const target = appState.portfolios.find(p => p.id === targetId);
+                if (!target) return;
+                showConfirmModal(
+                    'Delete Portfolio',
+                    `Delete "${target.name}" and all ${target.cards.length} items inside it?`,
+                    () => {
+                        appState.portfolios = appState.portfolios.filter(p => p.id !== targetId);
+                        if (appState.activePortfolioId === targetId) {
+                            appState.activePortfolioId = appState.portfolios[0].id;
+                        }
+                        saveState(false);
+                        renderPortfolioListModal();
+                        renderAll();
+                        showToast(`Deleted "${target.name}"`, 'info');
+                    }
+                );
+            }
+        });
+
+        // Timeframe Chart Buttons (1D, 1W, 1M, 3M, 6M)
+        document.querySelectorAll('.timeframe-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeTimeframe = btn.dataset.timeframe;
+                renderPortfolioChart();
+            });
+        });
+
+        // Singles vs Sealed Search Mode Buttons
+        document.getElementById('mode-singles-btn').addEventListener('click', () => setSearchCatalogMode('singles'));
+        document.getElementById('mode-sealed-btn').addEventListener('click', () => setSearchCatalogMode('sealed'));
+
+        // Quick Add Custom Sealed Item Form
+        document.getElementById('custom-sealed-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const nameInput = document.getElementById('custom-sealed-name');
+            const setInput = document.getElementById('custom-sealed-set');
+            const priceInput = document.getElementById('custom-sealed-price');
+
+            const name = nameInput.value.trim();
+            if (!name) return;
+            const set = setInput.value.trim() || 'Pokémon Sealed';
+            const price = Math.max(0, parseFloat(priceInput.value) || 0);
+
+            const result = addItemToActivePortfolio({
+                id: 'custom-sealed-' + Date.now(),
+                itemType: 'sealed',
+                name,
+                set,
+                number: 'Sealed Product',
+                rarity: 'Sealed Product',
+                condition: 'Sealed',
+                quantity: 1,
+                unitPrice: Number(price.toFixed(2)),
+                image: `https://placehold.co/400x400/1e293b/fbbf24?text=${encodeURIComponent(name.slice(0, 22))}`,
+                isHolo: false
+            });
+
+            if (result !== 'blocked') {
+                nameInput.value = '';
+                setInput.value = '';
+                priceInput.value = '';
+                saveState(true);
+                renderAll();
+                showToast(`Added "${name}" (${formatCurrency(price)})!`, 'success');
+            }
+        });
+
+        // Search Form & Quick Chips
+        const searchInput = document.getElementById('tcgdex-search-input');
+        const clearSearchBtn = document.getElementById('clear-search-btn');
+
+        searchInput.addEventListener('input', () => {
+            clearSearchBtn.classList.toggle('hidden', !searchInput.value);
+        });
+
+        clearSearchBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearSearchBtn.classList.add('hidden');
+            document.getElementById('tcgdex-results-wrapper').classList.add('hidden');
+        });
+
+        document.getElementById('tcgdex-search-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            executeCatalogSearch(searchInput.value);
+        });
+
+        document.getElementById('suggestion-chips-bar').addEventListener('click', (e) => {
+            const chip = e.target.closest('.quick-search-chip');
+            if (!chip) return;
+            const q = chip.dataset.query;
+            searchInput.value = q;
+            clearSearchBtn.classList.remove('hidden');
+            executeCatalogSearch(q);
+        });
+
+        document.getElementById('close-search-results-btn').addEventListener('click', () => {
+            document.getElementById('tcgdex-results-wrapper').classList.add('hidden');
+        });
+
+        // Add Item From Catalog Search Results (Singles via TCGdex or Sealed via TCGCSV)
+        document.getElementById('tcgdex-results-grid').addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-item-type]');
+            if (!btn || btn.dataset.loading === 'true') return;
+
+            const itemType = btn.dataset.itemType;
+
+            if (itemType === 'sealed') {
+                try {
+                    const sealedData = JSON.parse(btn.dataset.sealedJson);
+                    const result = addItemToActivePortfolio({
+                        id: sealedData.id,
+                        itemType: 'sealed',
+                        tcgcsvGroupId: sealedData.tcgcsvGroupId,
+                        tcgcsvProductId: sealedData.tcgcsvProductId,
+                        name: sealedData.name,
+                        set: sealedData.set,
+                        number: 'Sealed Product',
+                        rarity: 'Sealed Product',
+                        condition: 'Sealed',
+                        quantity: 1,
+                        unitPrice: Number(sealedData.unitPrice) || 0,
+                        image: sealedData.image,
+                        isHolo: false
+                    });
+                    if (result !== 'blocked') {
+                        saveState(true);
+                        renderAll();
+                        const priceText = sealedData.unitPrice > 0 ? ` (${formatCurrency(sealedData.unitPrice)})` : '';
+                        showToast(
+                            result === 'incremented'
+                                ? `+1 ${sealedData.name} added!`
+                                : `Added ${sealedData.name}${priceText}!`,
+                            'success'
+                        );
+                    }
+                } catch (err) {
+                    console.error('Failed to add sealed item:', err);
+                    showToast('Could not add sealed product.', 'danger');
+                }
+                return;
+            }
+
+            // Single Card via TCGdex
+            const cardId = btn.dataset.cardId;
+            if (!cardId) return;
+
+            btn.dataset.loading = 'true';
+            btn.classList.add('opacity-60', 'pointer-events-none');
+
+            try {
+                const detail = await fetchTCGdexCardDetail(cardId);
+                const price = extractPriceFromTCGdex(detail);
+                const setTotal = detail.set?.cardCount?.official || detail.set?.cardCount?.total || '';
+                const collectorNum = setTotal ? `${detail.localId}/${setTotal}` : `${detail.localId || ''}`;
+                const rarity = detail.rarity || 'Common';
+
+                const result = addItemToActivePortfolio({
+                    id: detail.id,
+                    itemType: 'single',
+                    name: detail.name,
+                    set: detail.set?.name || 'Pokémon TCG',
+                    number: collectorNum,
+                    rarity,
+                    condition: 'NM',
+                    quantity: 1,
+                    unitPrice: price,
+                    image: buildCardImageUrl(detail.image, 'high'),
+                    isHolo: isDefaultHoloRarity(rarity)
+                });
+
+                if (result !== 'blocked') {
+                    saveState(true);
+                    renderAll();
+                    const priceText = price > 0 ? ` (${formatCurrency(price)})` : '';
+                    showToast(
+                        result === 'incremented'
+                            ? `+1 ${detail.name} added to portfolio!`
+                            : `Added ${detail.name}${priceText}!`,
+                        'success'
+                    );
+                }
+            } catch (err) {
+                console.error('Failed to add TCGdex card:', err);
+                showToast('Could not fetch card details from TCGdex.', 'danger');
+            } finally {
+                btn.dataset.loading = 'false';
+                btn.classList.remove('opacity-60', 'pointer-events-none');
+            }
+        });
+
+        // Binder Filter Pills, Search & Sort
+        document.querySelectorAll('.filter-pill').forEach(pill => {
+            pill.addEventListener('click', () => {
+                activeFilter = pill.dataset.filter;
+                document.querySelectorAll('.filter-pill').forEach(p => {
+                    if (p.dataset.filter === activeFilter) {
+                        p.className = 'filter-pill px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-white transition';
+                    } else {
+                        p.className = 'filter-pill px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition';
+                    }
+                });
+                renderBinderGrid();
+            });
+        });
+
+        document.getElementById('binder-filter-input').addEventListener('input', (e) => {
+            binderSearchTerm = e.target.value;
+            renderBinderGrid();
+        });
+
+        document.getElementById('binder-sort-select').addEventListener('change', (e) => {
+            binderSortBy = e.target.value;
+            renderBinderGrid();
+        });
+
+        // Binder Grid Delegated Click & Change Actions
+        const inventoryGrid = document.getElementById('inventory-grid');
+        inventoryGrid.addEventListener('click', (e) => {
+            const actionEl = e.target.closest('[data-action]');
+            if (!actionEl) return;
+            const action = actionEl.dataset.action;
+            const index = parseInt(actionEl.dataset.index, 10);
+            if (isNaN(index)) return;
+
+            if (action === 'qty-inc') updateCardQuantity(index, 1);
+            else if (action === 'qty-dec') updateCardQuantity(index, -1);
+            else if (action === 'toggle-holo') toggleCardHolo(index);
+            else if (action === 'remove') removeCard(index);
+        });
+
+        inventoryGrid.addEventListener('change', (e) => {
+            const actionEl = e.target.closest('[data-action]');
+            if (!actionEl) return;
+            const action = actionEl.dataset.action;
+            const index = parseInt(actionEl.dataset.index, 10);
+            if (isNaN(index)) return;
+
+            if (action === 'condition') {
+                updateCardCondition(index, actionEl.value);
+            } else if (action === 'unit-price') {
+                updateCardUnitPrice(index, actionEl.value);
+            }
+        });
+
+        // Refresh Live Prices Button (Supports both TCGdex Singles & TCGCSV Sealed Products)
+        document.getElementById('refresh-prices-btn').addEventListener('click', async () => {
+            if (isReadOnlySharedView()) {
+                showToast('Exit Shared Showcase mode first to refresh your own vault.', 'info');
+                return;
+            }
+            const portfolio = getActivePortfolio();
+            if (!portfolio || portfolio.cards.length === 0) {
+                showToast('Your binder is empty—add items first!', 'info');
+                return;
+            }
+
+            const btn = document.getElementById('refresh-prices-btn');
+            const icon = document.getElementById('refresh-icon');
+            btn.disabled = true;
+            icon.classList.add('fa-spin');
+            showToast(`Syncing live prices for ${portfolio.cards.length} items...`, 'info');
+
+            let updatedCount = 0;
+            const sealedGroupPriceMaps = new Map();
+
+            for (const item of portfolio.cards) {
+                try {
+                    if (item.itemType === 'sealed' && item.tcgcsvGroupId && item.tcgcsvProductId) {
+                        if (!sealedGroupPriceMaps.has(item.tcgcsvGroupId)) {
+                            const gMap = new Map();
+                            try {
+                                const pJson = await fetchJsonWithCorsFallback(`${TCGCSV_BASE}/${item.tcgcsvGroupId}/prices`);
+                                (pJson.results || []).forEach(p => {
+                                    const val = p.marketPrice ?? p.midPrice ?? p.lowPrice ?? 0;
+                                    if (val > 0 && (!gMap.has(p.productId) || p.subTypeName === 'Normal')) {
+                                        gMap.set(p.productId, Number(val.toFixed(2)));
+                                    }
+                                });
+                            } catch (e) {
+                                console.warn('Sealed group price refresh fallback:', e);
+                            }
+                            sealedGroupPriceMaps.set(item.tcgcsvGroupId, gMap);
+                        }
+                        const market = sealedGroupPriceMaps.get(item.tcgcsvGroupId)?.get(item.tcgcsvProductId);
+                        if (market && market > 0) {
+                            item.unitPrice = market;
+                            updatedCount++;
+                        }
+                    } else if (item.id && !item.id.startsWith('sealed-')) {
+                        const detail = await fetchTCGdexCardDetail(item.id);
+                        const nmPrice = extractPriceFromTCGdex(detail);
+                        if (nmPrice > 0) {
+                            const mult = CONDITION_MULTIPLIERS[item.condition] || 1.0;
+                            item.unitPrice = Number((nmPrice * mult).toFixed(2));
+                            updatedCount++;
+                        }
+                    }
+                } catch (err) {
+                    console.warn(`Skipped price refresh for ${item.id}:`, err);
+                }
+            }
+
+            saveState(true);
+            renderAll();
+            btn.disabled = false;
+            icon.classList.remove('fa-spin');
+            showToast(`Synced live market prices for ${updatedCount} item(s)!`, 'success');
+        });
+
+        // Export CSV Button
+        document.getElementById('export-csv-btn').addEventListener('click', () => {
+            const portfolio = getActivePortfolio();
+            if (!portfolio || portfolio.cards.length === 0) {
+                showToast('Nothing to export yet!', 'info');
+                return;
+            }
+            const headers = ['Type', 'Name', 'Set', 'Number', 'Rarity', 'Condition', 'Quantity', 'Unit Price (USD)', 'Total Value (USD)'];
+            const rows = portfolio.cards.map(c => [
+                c.itemType === 'sealed' ? 'Sealed' : 'Single',
+                `"${(c.name || '').replace(/"/g, '""')}"`,
+                `"${(c.set || '').replace(/"/g, '""')}"`,
+                `"${(c.number || '').replace(/"/g, '""')}"`,
+                `"${(c.rarity || '').replace(/"/g, '""')}"`,
+                c.condition,
+                c.quantity,
+                Number(c.unitPrice).toFixed(2),
+                (Number(c.unitPrice) * Number(c.quantity)).toFixed(2)
+            ].join(','));
+
+            const csvContent = [headers.join(','), ...rows].join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${portfolio.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-pokevault.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast(`Exported "${portfolio.name}" to CSV!`, 'success');
+        });
+
+        // Reset Active Portfolio Button
+        document.getElementById('reset-demo-btn').addEventListener('click', () => {
+            if (isReadOnlySharedView()) return;
+            const portfolio = getActivePortfolio();
+            if (!portfolio) return;
+            showConfirmModal(
+                'Reset Portfolio',
+                `Reset "${portfolio.name}" back to starter demo items?`,
+                () => {
+                    portfolio.cards = structuredClone(DEFAULT_CARDS);
+                    portfolio.history = buildSeedHistory(computeCollectionValue(portfolio.cards));
+                    saveState(false);
+                    renderAll();
+                    showToast(`Reset "${portfolio.name}" to starter items.`, 'info');
+                }
+            );
+        });
+
+        // Scanner Modal Controls
+        function openScannerModal() {
+            if (isReadOnlySharedView()) {
+                showToast('Exit Shared Showcase mode first to scan into your own vault.', 'info');
+                return;
+            }
+            const modal = document.getElementById('scan-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeScannerModal() {
+            stopCameraStream();
+            const modal = document.getElementById('scan-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        document.getElementById('open-scan-btn').addEventListener('click', openScannerModal);
+        document.getElementById('mobile-scan-btn').addEventListener('click', openScannerModal);
+        document.getElementById('close-scan-modal-btn').addEventListener('click', closeScannerModal);
+
+        // Direct Native Camera Capture Button
+        document.getElementById('snap-camera-btn').addEventListener('click', () => {
+            document.getElementById('scan-camera-capture-input').click();
+        });
+        document.getElementById('scan-camera-capture-input').addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                handleScanImageFile(e.target.files[0]);
+                e.target.value = '';
+            }
+        });
+
+        // Photo Library Button
+        document.getElementById('upload-scan-btn').addEventListener('click', () => {
+            document.getElementById('scan-file-input').click();
+        });
+        document.getElementById('scan-file-input').addEventListener('change', (e) => {
+            if (e.target.files && e.target.files[0]) {
+                handleScanImageFile(e.target.files[0]);
+                e.target.value = '';
+            }
+        });
+
+        // Live Viewfinder & Auto-Scan Controls
+        document.getElementById('start-camera-btn').addEventListener('click', startLiveViewfinder);
+        document.getElementById('capture-frame-btn').addEventListener('click', captureFrameFromVideo);
+        document.getElementById('autoscan-toggle').addEventListener('change', (e) => {
+            if (e.target.checked && cameraStream) {
+                startAutoScanLoop();
+            } else if (autoScanTimer) {
+                clearInterval(autoScanTimer);
+                autoScanTimer = null;
+            }
+        });
+
+        document.getElementById('retry-scan-query-btn').addEventListener('click', () => {
+            searchMatchesForScanner(document.getElementById('scan-query-override').value);
+        });
+
+        document.getElementById('scan-matches-grid').addEventListener('click', async (e) => {
+            const btn = e.target.closest('button[data-scan-card-id]');
+            if (!btn || btn.dataset.loading === 'true') return;
+            const cardId = btn.dataset.scanCardId;
+            if (!cardId) return;
+
+            btn.dataset.loading = 'true';
+            btn.classList.add('opacity-60', 'pointer-events-none');
+
+            try {
+                const detail = await fetchTCGdexCardDetail(cardId);
+                const price = extractPriceFromTCGdex(detail);
+                const setTotal = detail.set?.cardCount?.official || detail.set?.cardCount?.total || '';
+                const collectorNum = setTotal ? `${detail.localId}/${setTotal}` : `${detail.localId || ''}`;
+                const rarity = detail.rarity || 'Common';
+
+                const result = addItemToActivePortfolio({
+                    id: detail.id,
+                    itemType: 'single',
+                    name: detail.name,
+                    set: detail.set?.name || 'Pokémon TCG',
+                    number: collectorNum,
+                    rarity,
+                    condition: 'NM',
+                    quantity: 1,
+                    unitPrice: price,
+                    image: buildCardImageUrl(detail.image, 'high'),
+                    isHolo: isDefaultHoloRarity(rarity)
+                });
+
+                if (result !== 'blocked') {
+                    saveState(true);
+                    renderAll();
+                    const priceText = price > 0 ? ` (${formatCurrency(price)})` : '';
+                    showToast(
+                        result === 'incremented'
+                            ? `+1 ${detail.name} added to portfolio!`
+                            : `Scanned & added ${detail.name}${priceText}!`,
+                        'success'
+                    );
+                }
+            } catch (err) {
+                console.error('Failed to add scanned card:', err);
+                showToast('Could not fetch card pricing details.', 'danger');
+            } finally {
+                btn.dataset.loading = 'false';
+                btn.classList.remove('opacity-60', 'pointer-events-none');
+            }
+        });
+
+        // Initialize PWA & App on Load
+        window.addEventListener('DOMContentLoaded', () => {
+            initPWAFeatures();
+            loadState();
+            checkUrlShareHash();
+            renderSuggestionChips();
+            renderAll();
+        });
+    </script>
+</body>
+</html>
